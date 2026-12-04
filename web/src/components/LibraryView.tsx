@@ -1,9 +1,14 @@
-import React, { useState, useMemo } from 'react';
-import { Plus, BookOpen, Youtube, Bookmark, Sparkles, Sun, Moon, Contrast, X, Copy } from 'lucide-react';
+import { getUser, submit } from '../api/client';
+import { ImportModal } from './ImportModal';
+import { SettingsModal } from './SettingsModal';
+import { JobQueue } from './JobQueue';
+import React, { useState, useMemo, useEffect } from 'react';
+import { Plus, Sun, Moon, Contrast, Copy, Settings } from 'lucide-react';
 import { EbookItem, UserReadingStore, ThemeMode } from '../types/ebook';
 
 interface LibraryViewProps {
   books: EbookItem[];
+  onRefresh: () => void;
   store: UserReadingStore;
   onOpenBook: (bookId: string) => void;
   onSetTheme: (theme: ThemeMode) => void;
@@ -15,6 +20,7 @@ type LibTab = 'all' | 'transcript' | 'book' | 'vault';
 
 export const LibraryView: React.FC<LibraryViewProps> = ({
   books,
+  onRefresh,
   store,
   onOpenBook,
   onSetTheme,
@@ -23,7 +29,19 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
 }) => {
   const [tab, setTab] = useState<LibTab>('all');
   const [importOpen, setImportOpen] = useState(false);
-  const [importUrl, setImportUrl] = useState('');
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [revision, setRevision] = useState(0);
+  const [domains, setDomains] = useState('');
+  useEffect(() => { getUser().then(u => setDomains(u.profile.learningDomains.join(' · '))).catch(()=>{}); }, [settingsOpen]);
+  async function manage(book: EbookItem, remove: boolean) {
+    if (remove && !window.confirm('从本地书库删除《'+book.title+'》？')) return;
+    try {
+      const path='/books/'+encodeURIComponent(book.id);
+      await submit(remove?path:path+'/recompile',undefined,remove?'DELETE':'POST');
+      setRevision(n=>n+1);
+      onShowToast(remove?'书目已删除':'已加入编译队列');
+    } catch(e) { onShowToast((e as Error).message); }
+  }
 
   // Count how many unmastered investment terms remain for THIS user in each book
   const termStatsByBook = useMemo(() => {
@@ -60,11 +78,18 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
       .filter(Boolean) as { book: EbookItem; quote: EbookItem['quotes'][number] }[];
   }, [books, store.starredItems]);
 
+  const starredCards = store.starredItems.flatMap(key => {
+    const [id, type, annId] = key.split('::');
+    const book = books.find(b => b.id === id);
+    const ann = book?.annotations[annId];
+    return type === 'ann' && book && ann ? [{book, ann}] : [];
+  });
+
   const filteredBooks = useMemo(() => {
-    if (tab === 'transcript') return books.filter(b => b.docType === 'transcript');
-    if (tab === 'book') return books.filter(b => b.docType === 'book');
-    return books;
-  }, [books, tab]);
+    const items=books.filter(b=>tab==='all' || tab==='vault' || b.docType===tab);
+    const recent=(b:EbookItem)=>Math.max(Date.parse(store.lastReadAtByBook?.[b.id] || '') || 0, Date.parse(b.addedAt) || 0);
+    return items.sort((a,b)=>recent(b)-recent(a));
+  }, [books, tab, store.lastReadAtByBook]);
 
   const cycleTheme = () => {
     const order: ThemeMode[] = ['paper', 'eink', 'night'];
@@ -80,17 +105,23 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
         lines.push(`> ${quote.text}\n>\n> ${quote.zh}\n> —— *${book.title}*`, '');
       });
     }
+    if (starredCards.length) {
+      lines.push('## 收藏深读卡片', '');
+      for (const {book,ann} of starredCards) lines.push('### '+ann.term+' · '+ann.cn, ann.l1,
+        ...[ann.l2Mechanism,ann.l2Context,ann.l2Analogy,ann.l2Counter].filter((v):v is string=>!!v), '出自 '+book.title, '');
+    }
     if (store.masteredKeys.length) {
       lines.push('## 已掌握专业词表（跨书自动静音）', '');
       store.masteredKeys.forEach(k => {
         const info = conceptLookup[k];
+        if (!info) lines.push('- '+k);
         if (info) lines.push(`- **${info.term}**（${info.cn}）：${info.l1}`);
       });
       lines.push('');
     }
     navigator.clipboard?.writeText(lines.join('\n')).then(
       () => onShowToast('已复制 Markdown 词库与金句到剪贴板'),
-      () => onShowToast('导出完成')
+      () => onShowToast('浏览器未允许访问剪贴板')
     );
   };
 
@@ -114,6 +145,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
               {store.prefs.theme === 'paper' ? '暖纸' : store.prefs.theme === 'eink' ? '墨水' : '深夜'}
             </span>
           </button>
+          <button className="quiet-btn" onClick={()=>setSettingsOpen(true)} aria-label="书房设置"><Settings size={14}/><span>设置</span></button>
           <button className="quiet-btn primary" onClick={() => setImportOpen(true)}>
             <Plus size={14} />
             <span>导入视频 / 书籍</span>
@@ -136,17 +168,18 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
             英文原著
           </button>
           <button className={`lib-tab ${tab === 'vault' ? 'active' : ''}`} onClick={() => setTab('vault')}>
-            词库与金句 ({store.masteredKeys.length + starredQuotes.length})
+            词库与金句 ({store.masteredKeys.length + starredQuotes.length + starredCards.length})
           </button>
         </div>
 
         <div className="lib-stats">
-          <span>画像：英语顺读 · 投资词全标</span>
+          <span>{domains}</span>
           <span>·</span>
           <span>已掌握 {store.masteredKeys.length} 词</span>
         </div>
       </div>
 
+      <JobQueue revision={revision} refresh={onRefresh}/>
       {tab !== 'vault' ? (
         <div className="book-list">
           {filteredBooks.map(book => {
@@ -154,7 +187,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
             const stats = termStatsByBook[book.id];
             const masteredHere = stats.total - stats.remaining;
             return (
-              <button key={book.id} className="book-row" onClick={() => onOpenBook(book.id)}>
+              <div className="book-entry" key={book.id}><button className="book-row" onClick={() => onOpenBook(book.id)}>
                 <div>
                   <div className="book-row-kicker">
                     <span className={`book-type-dot ${book.docType}`} />
@@ -162,7 +195,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                     <span>·</span>
                     <span>{book.series}</span>
                     <span>·</span>
-                    <span>{book.addedAt}</span>
+                    <span>{/^\d{4}-/.test(book.addedAt) ? new Date(book.addedAt).toLocaleDateString('zh-CN') : book.addedAt}</span>
                   </div>
                   <h2 className="book-row-title">{book.title}</h2>
                   <p className="book-row-sub">{book.subtitleZh}</p>
@@ -190,7 +223,10 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                   </div>
                   <span className="book-enter-hint">进入阅读 →</span>
                 </div>
-              </button>
+              </button><div className="book-actions">
+                <button className="briefing-link" onClick={()=>manage(book,false)}>按最新词库重编译</button>
+                <button className="briefing-link" onClick={()=>manage(book,true)}>删除书目</button>
+              </div></div>
             );
           })}
         </div>
@@ -272,60 +308,15 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
               </div>
             )}
           </section>
+          {starredCards.length > 0 && <section><h3 className="aa-label">收藏深读卡片</h3>
+            {starredCards.map(({book,ann})=><details key={book.id+'::'+ann.id} className="idx-item"><summary>{ann.term} · {ann.cn}</summary>
+              {[ann.l1,ann.l2Mechanism,ann.l2Context,ann.l2Analogy,ann.l2Counter].filter(Boolean).map((text,i)=><p key={i}>{text}</p>)}
+              <button className="briefing-link" onClick={()=>onOpenBook(book.id)}>{book.title} ↗</button></details>)}</section>}
         </div>
       )}
 
-      {/* Import Entry Modal (Previewing the real V1 -> V2 pipeline entry) */}
-      {importOpen && (
-        <div className="modal-backdrop" onClick={() => setImportOpen(false)}>
-          <div className="modal-card" onClick={e => e.stopPropagation()}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-              <span style={{ fontSize: 14.5, fontWeight: 500 }}>导入新材料并编译成精读电子书</span>
-              <button className="chrome-btn" onClick={() => setImportOpen(false)}>
-                <X size={15} />
-              </button>
-            </div>
-            <p className="margin-body" style={{ marginTop: 10, fontSize: 13 }}>
-              粘贴 YouTube 长视频链接（V1）或上传英文字幕 / EPUB（V2），系统会按你的个人认知词库自动编译：原汁原味正文 + 投资专业词页边注 + 隐藏译文 + 立体索引。
-            </p>
-            <input
-              className="modal-input"
-              placeholder="https://www.youtube.com/watch?v=..."
-              value={importUrl}
-              onChange={e => setImportUrl(e.target.value)}
-            />
-            <div style={{ display: 'flex', gap: 8, fontSize: 11.5, color: 'var(--ink-muted)', marginBottom: 16 }}>
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                <Youtube size={13} /> 自动提取英文字幕
-              </span>
-              <span>·</span>
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                <Sparkles size={13} /> 跳过已掌握 {store.masteredKeys.length} 词
-              </span>
-              <span>·</span>
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                <BookOpen size={13} /> 零篡改原文
-              </span>
-            </div>
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-              <button className="quiet-btn" onClick={() => setImportOpen(false)}>
-                取消
-              </button>
-              <button
-                className="quiet-btn primary"
-                onClick={() => {
-                  setImportOpen(false);
-                  setImportUrl('');
-                  onShowToast('当前为视觉交互 Demo · 下一步即可接入真实 YouTube 字幕编译');
-                }}
-              >
-                <Bookmark size={13} />
-                <span>开始编译</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {importOpen && <ImportModal close={()=>setImportOpen(false)} onCreated={()=>setRevision(n=>n+1)}/>}
+      {settingsOpen && <SettingsModal close={()=>setSettingsOpen(false)} saved={()=>onShowToast('设置已保存')}/>}
     </div>
   );
 };

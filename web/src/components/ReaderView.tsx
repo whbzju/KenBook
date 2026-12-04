@@ -1,9 +1,8 @@
+import { YouTubeAudioDock } from './YouTubeAudioDock';
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import {
   ArrowLeft,
   List,
-  Play,
-  Pause,
   X,
   Check,
   Star,
@@ -27,7 +26,7 @@ interface ReaderViewProps {
   onToggleLayer: (layer: AnnType) => void;
   onToggleMastered: (conceptKey: string) => void;
   onToggleStarred: (starKey: string) => void;
-  onSetProgress: (bookId: string, pct: number) => void;
+  onSetProgress: (bookId: string, pct: number, lastBlockId?:string) => void;
   onShowToast: (msg: string) => void;
 }
 
@@ -54,12 +53,6 @@ const TYPE_LABEL: Record<AnnType, string> = {
   note: '批注与呼应'
 };
 
-function formatSec(sec: number): string {
-  const m = Math.floor(sec / 60);
-  const s = Math.floor(sec % 60);
-  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
-}
-
 export const ReaderView: React.FC<ReaderViewProps> = ({
   book,
   store,
@@ -84,39 +77,36 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
   // Right-margin Marginalia state (never covers prose!)
   const [marginCard, setMarginCard] = useState<MarginCardState | null>(null);
 
-  // Mini YouTube Audio Bar state (hidden until user taps a timestamp!)
-  const [audioState, setAudioState] = useState<{
-    open: boolean;
-    playing: boolean;
-    seconds: number;
-    speakerLabel: string;
-    speed: number;
-  }>({
-    open: false,
-    playing: false,
-    seconds: book.chapters[0]?.seconds || 0,
-    speakerLabel: book.authors,
-    speed: 1.0
-  });
-
+  const [audioSeek,setAudioSeek]=useState<{seconds:number}|null>(null);
+  const restored=useRef(false);
+  const interacted=useRef(false);
   const spreadRef = useRef<HTMLDivElement | null>(null);
   const hoverOpenTimer = useRef<number | null>(null);
   const hoverCloseTimer = useRef<number | null>(null);
   const lastScrollY = useRef(0);
 
-  // Scroll to top when opening book
-  useEffect(() => {
-    window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
-  }, [book.id]);
+  const lastBlock=store.lastBlockByBook[book.id];
+  useEffect(()=>{
+    if (restored.current || interacted.current) return;
+    const target=lastBlock && document.getElementById(lastBlock);
+    if(target) {
+      restored.current=true;
+      target.scrollIntoView({behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth',block:'center'});
+      onShowToast('已回到上次阅读的段落');
+    } else window.scrollTo({top:0,behavior:'instant'});
+  },[book.id,lastBlock,onShowToast]);
 
   // Scroll progress & chrome auto-recede
   useEffect(() => {
+    const blocks=Array.from(document.querySelectorAll<HTMLElement>('.reading-block'));
     const onScroll = () => {
+      interacted.current=true;
       const y = window.scrollY;
       const max = document.documentElement.scrollHeight - window.innerHeight;
       const pct = max > 0 ? Math.min(100, Math.max(0, (y / max) * 100)) : 100;
       setProgress(pct);
-      onSetProgress(book.id, pct);
+      const visible=blocks.find(b=>b.getBoundingClientRect().bottom>window.innerHeight*0.42) || blocks.at(-1);
+      onSetProgress(book.id,pct,visible?.id);
 
       if (!aaOpen && !indexOpen && y > 160 && y > lastScrollY.current + 6) {
         setReceded(true);
@@ -128,20 +118,6 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
     window.addEventListener('scroll', onScroll, { passive: true });
     return () => window.removeEventListener('scroll', onScroll);
   }, [book.id, aaOpen, indexOpen, onSetProgress]);
-
-  // Simulated audio playback ticker
-  useEffect(() => {
-    if (!audioState.open || !audioState.playing) return;
-    const total = book.totalSeconds || 2880;
-    const id = window.setInterval(() => {
-      setAudioState(prev => {
-        if (!prev.playing) return prev;
-        const next = prev.seconds + prev.speed;
-        return next >= total ? { ...prev, seconds: total, playing: false } : { ...prev, seconds: next };
-      });
-    }, 1000);
-    return () => clearInterval(id);
-  }, [audioState.open, audioState.playing, audioState.speed, book.totalSeconds]);
 
   // Keyboard shortcuts: I (Index), T (Bilingual), P (Pure), Esc (Close)
   useEffect(() => {
@@ -269,16 +245,6 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
     setFlashBlockId(null);
     window.setTimeout(() => setFlashBlockId(blockId), 30);
     window.setTimeout(() => setFlashBlockId(null), 1900);
-  };
-
-  const startAudioAt = (block: ReadingBlock) => {
-    setAudioState(prev => ({
-      ...prev,
-      open: true,
-      playing: true,
-      seconds: block.seconds || 0,
-      speakerLabel: block.speaker ? `${block.speaker} · ${book.series}` : book.title
-    }));
   };
 
   // Render rich prose paragraphs with disciplined underline budget:
@@ -832,38 +798,28 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
                         )}
 
                         {/* The Paris Review style speaker line — NO cards, NO pills */}
-                        {book.docType === 'transcript' && block.speaker && (
+                        {book.docType === 'transcript' && (block.speaker || block.timestamp) && (
                           <div className="speaker-line">
                             <span className={`speaker-label ${block.role || 'guest'}`}>{block.speaker}</span>
-                            {block.timestamp && (
+                            {block.timestamp && (book.youtubeVideoId ? (
                               <button
                                 className="time-trigger"
-                                onClick={() => startAudioAt(block)}
+                                onClick={() => setAudioSeek({seconds:block.seconds || 0})}
                                 title={`原地试听 ${block.timestamp} 原声片段`}
                               >
                                 <Volume2 size={11} />
                                 <span>{block.timestamp}</span>
                               </button>
-                            )}
+                            ) : <span className="audio-time">{block.timestamp}</span>)}
                           </div>
                         )}
 
                         {/* Original Unedited Prose (or Stable Bilingual Spread) */}
                         {isBilingual ? (
-                          <div className="bilingual-row">
-                            <div className="prose-body">
-                              {block.paragraphs.map((p, i) => (
-                                <p key={i} className={isBookOpening && i === 0 ? 'book-first-para' : ''}>
-                                  {renderRichParagraph(p, seenInChapter, seenInBook)}
-                                </p>
-                              ))}
-                            </div>
-                            <div className="bilingual-zh">
-                              {block.translationZh.map((zh, i) => (
-                                <p key={i}>{zh}</p>
-                              ))}
-                            </div>
-                          </div>
+                          block.paragraphs.map((p,i)=><div className="bilingual-row" key={i}>
+                            <div className="prose-body"><p className={isBookOpening && i===0?'book-first-para':''}>{renderRichParagraph(p,seenInChapter,seenInBook)}</p></div>
+                            <div className="bilingual-zh"><p>{block.translationZh[i]}</p></div>
+                          </div>)
                         ) : (
                           <div className="prose-body">
                             {block.paragraphs.map((p, i) => (
@@ -990,7 +946,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
                               <p className="margin-body">{ann.l2Analogy}</p>
                             </div>
                           )}
-                          {ann.l2Counter && <div className="margin-counter">{ann.l2Counter}</div>}
+                          {ann.l2Counter && <div className="margin-counter"><div className="margin-deep-label">编者补充 · 反方视角与边界</div>{ann.l2Counter}</div>}
                           {mentions.length > 1 && (
                             <div className="margin-deep-block">
                               <div className="margin-deep-label">本篇出现位置</div>
@@ -1088,55 +1044,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
         </div>
       </main>
 
-      {/* Bottom Mini YouTube Original Audio Bar (Only appears when user clicks a timestamp) */}
-      {audioState.open && book.docType === 'transcript' && (
-        <div className="audio-dock">
-          <button
-            className="audio-play-btn"
-            onClick={() => setAudioState(prev => ({ ...prev, playing: !prev.playing }))}
-            title={audioState.playing ? '暂停原声' : '播放原声'}
-          >
-            {audioState.playing ? <Pause size={14} /> : <Play size={14} style={{ marginLeft: 1 }} />}
-          </button>
-          <div className="audio-meta">
-            <div className="audio-title">原声同步试听（Demo 模拟） · {audioState.speakerLabel}</div>
-            <div
-              className="audio-bar"
-              onClick={e => {
-                const rect = e.currentTarget.getBoundingClientRect();
-                const ratio = Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width));
-                setAudioState(prev => ({ ...prev, seconds: ratio * (book.totalSeconds || 2880) }));
-              }}
-            >
-              <div
-                className="audio-bar-fill"
-                style={{ width: `${(audioState.seconds / (book.totalSeconds || 2880)) * 100}%` }}
-              />
-            </div>
-          </div>
-          <span className="audio-time">
-            {formatSec(audioState.seconds)} / {formatSec(book.totalSeconds || 2880)}
-          </span>
-          <button
-            className="margin-action"
-            style={{ fontFamily: 'var(--font-mono)', fontSize: 11 }}
-            onClick={() =>
-              setAudioState(prev => ({
-                ...prev,
-                speed: prev.speed === 1 ? 1.25 : prev.speed === 1.25 ? 1.5 : 1
-              }))
-            }
-          >
-            {audioState.speed}×
-          </button>
-          <button
-            className="margin-action"
-            onClick={() => setAudioState(prev => ({ ...prev, open: false, playing: false }))}
-          >
-            <X size={14} />
-          </button>
-        </div>
-      )}
+      {audioSeek && book.youtubeVideoId && <YouTubeAudioDock book={book} seek={audioSeek} onClose={()=>setAudioSeek(null)} jump={jumpToBlock}/>}
     </div>
   );
 };

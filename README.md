@@ -60,7 +60,9 @@ KenBook/
 ├── skills/
 │   └── ken-compiler/
 │       └── SKILL.md                   # 规范化编译 Skill / Prompt（API 与 Agent CLI 共用）
-├── web/                               # 已验证的 React + Vite + TS 阅读器 UI 原型
+├── shared/                            # 前后端共享的数据契约、读者默认值与三篇样章
+├── server/                            # 字幕采集、AI 引擎、编译质检、任务队列与本地 API
+├── web/                               # React + Vite + TypeScript 阅读器
 │   └── src/
 │       ├── components/                # LibraryView（我的书房）与 ReaderView（沉浸阅读 + 页边旁注）
 │       ├── data/library.ts            # V1 播客（×2）与 V2 原著（×1）高保真示例数据
@@ -73,24 +75,33 @@ KenBook/
 
 ---
 
-## 快速体验当前 UI 原型
+## 本地运行
 
 ```bash
-cd web
-npm install
+npm ci
 npm run dev
 ```
 
-打开浏览器访问 `http://localhost:5173/` 即可体验：
-- **我的书房**：浏览 2 期投资类 YouTube 长访谈样章 + 1 篇 V2 英文科普原著样章、导入入口与跨书个人词库/金句沉淀；
-- **沉浸阅读**：悬停 `pod shop` 看右侧无遮挡页边旁注、点段左 `译` 看零跳动译文、按 `T` 切稳定左右双栏、按 `I` 开立体索引、点时间戳唤出底部原声条；
-- **跨书词库联动**：在第 1 期把 `Sharpe ratio` 或 `drawdown` 标为 `✓ 已掌握`，返回书房打开第 2 期即可看到对应词条自动静音。
+在项目根目录使用 Node.js 22。开发命令同时启动阅读器和本地 API（默认端口 8787）。首次启动会在 `data/library/` 写入三篇样章，读者画像、词库和阅读进度保存在 `data/user/`。运行 `npm run build` 构建前后端，运行 `npm test` 检查接口与存储。
+
+打开 Vite 输出的本地地址（默认 http://localhost:5173）。
+
+1. 在「设置 → 读者画像」填写学习领域和熟悉领域，选择标注密度。
+2. 在「AI 编译引擎」选择已登录的 Codex、Claude、Antigravity 或自定义 CLI，也可以选 OpenAI、Anthropic、Gemini 或 OpenAI 兼容网关。CLI 的「测试连接」检查可执行文件版本；API 模式查询模型服务。首次导入会实际调用所选模型。
+3. 点击「导入视频 / 书籍」，粘贴有英文字幕的 YouTube 视频链接，或拖入 SRT、VTT、TXT、Markdown。可填书名和注释侧重。编译在后台运行，关掉网页后本地服务仍会继续处理。
+4. 入库后打开作品。点划线词查看旁注，按 `T` 切换双栏译文，按 `I` 打开索引。带真实视频来源的访谈可以点击时间戳回听、调速或定位正文。内置样章和独立字幕文件仅展示原有时间戳。
+5. 在书房的书目操作中可以按最新词库重编译。失败任务会显示阶段和日志，「重试」复用已采集的原文。
+
+API 密钥可由启动进程的环境变量提供，也可将 `.env.example` 复制到根目录的 `.env` 后填写并重启后端。设置页填写环境变量名。Codex 默认优先使用 macOS ChatGPT 内置 CLI，其他环境通过 PATH 查找；也可填写可执行文件路径或设置 `KEN_CODEX_BIN`。Antigravity 和自定义 CLI 的非交互参数可按本机版本配置，支持 `{{workDir}}`、`{{prompt}}`、`{{promptFile}}`、`{{inputFile}}`、`{{outputFile}}`。自定义程序也可读取 `KEN_INPUT` 并写入 `KEN_OUTPUT`。
+
+编译保留原文、时间戳与逐段译文。4,000 词起按大纲分章编译，入库前检查词序保真度、段落覆盖、译文和引用。质检失败可自动定点修复两轮。原始材料、成书和任务记录分别保存在 `data/library/<id>/` 和 `data/jobs/`，使用 `KEN_DATA_DIR` 可指定独立数据目录。
 
 ---
 
 ## 工程开发入口（给 Codex / GPT）
 
-请按以下顺序阅读规范并从 Milestone 1 推进实现：
+以下文档定义 V1 的产品需求、编译协议和六阶段验收标准。EPUB 与 PDF 导入属于 V2 路线。
+
 1. [docs/PRD.md](./docs/PRD.md) — 产品红线、交互规范与 `EbookItem` 数据契约；
 2. [docs/AI_COMPILER_HARNESS.md](./docs/AI_COMPILER_HARNESS.md) — 后端可插拔 AI Host（LLM API + Agent CLI）与确定性质检门；
 3. [skills/ken-compiler/SKILL.md](./skills/ken-compiler/SKILL.md) — 编译核心 Skill / Prompt 规范；

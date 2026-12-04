@@ -1,18 +1,37 @@
-import React, { useState, useCallback, useRef } from 'react';
+import { changeReading, readingSnapshot } from './api/reading-state';
+import React, { useState, useCallback, useRef, useEffect } from 'react';
+import { cache, cached, getBooks } from './api/client';
 import { LIBRARY_BOOKS } from './data/library';
 import { useReadingStore } from './hooks/useReadingStore';
 import { LibraryView } from './components/LibraryView';
 import { ReaderView } from './components/ReaderView';
 
 export const App: React.FC = () => {
-  const {
-    store,
-    updatePrefs,
-    toggleLayer,
-    toggleMastered,
-    toggleStarred,
-    setBookProgress
-  } = useReadingStore();
+  const { store, updatePrefs, toggleLayer, toggleMastered, toggleStarred, setBookProgress } =
+    useReadingStore();
+
+  const [books, setBooks] = useState(() => cached('ken.library.v1', LIBRARY_BOOKS));
+  const requestId = useRef(0);
+  const refreshBooks = useCallback(async () => {
+    const id = ++requestId.current;
+    try {
+      const library = await getBooks();
+      if (id === requestId.current) {
+        setBooks(library);
+        cache('ken.library.v1', library);
+      }
+    } catch {
+      /* Continue reading cached books when offline. */
+    }
+  }, []);
+  useEffect(() => {
+    void refreshBooks();
+    window.addEventListener('online', refreshBooks);
+    return () => {
+      requestId.current++;
+      window.removeEventListener('online', refreshBooks);
+    };
+  }, [refreshBooks]);
 
   const [activeBookId, setActiveBookId] = useState<string | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
@@ -24,9 +43,7 @@ export const App: React.FC = () => {
     toastTimer.current = window.setTimeout(() => setToastMsg(null), 2200);
   }, []);
 
-  const activeBook = activeBookId
-    ? LIBRARY_BOOKS.find(b => b.id === activeBookId) || null
-    : null;
+  const activeBook = activeBookId ? books.find((b) => b.id === activeBookId) || null : null;
 
   return (
     <>
@@ -44,10 +61,21 @@ export const App: React.FC = () => {
         />
       ) : (
         <LibraryView
-          books={LIBRARY_BOOKS}
+          books={books}
+          onRefresh={refreshBooks}
           store={store}
-          onOpenBook={id => setActiveBookId(id)}
-          onSetTheme={theme => updatePrefs({ theme })}
+          onOpenBook={(id) => {
+            changeReading({
+              route: 'progress',
+              body: {
+                bookId: id,
+                progress: readingSnapshot().progressByBook[id] || 0,
+                readAt: new Date().toISOString()
+              }
+            });
+            setActiveBookId(id);
+          }}
+          onSetTheme={(theme) => updatePrefs({ theme })}
           onToggleMastered={toggleMastered}
           onShowToast={showToast}
         />

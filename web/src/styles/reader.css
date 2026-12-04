@@ -1259,7 +1259,7 @@ button {
 }
 
 /* Medium Desktop: keep side-by-side Marginalia comfortably even on ~1000px split screens */
-@media (max-width: 1140px) and (min-width: 901px) {
+@media (max-width: 1140px) and (min-width: 900px) {
   .reader-stage {
     padding: 84px 24px 160px;
   }
@@ -1270,7 +1270,7 @@ button {
 }
 
 /* Narrow Screen Graceful Fallback */
-@media (max-width: 900px) {
+@media (max-width: 899px) {
   .reader-spread {
     grid-template-columns: minmax(0, 640px);
   }
@@ -1300,3 +1300,25 @@ button {
     row-gap: 12px;
   }
 }
+
+.ken-dialog { margin: auto; max-height: 88vh; overflow-y: auto; color: var(--ink-primary); }
+.ken-dialog::backdrop { background: rgb(20 18 15 / 25%); backdrop-filter: blur(3px); }
+.ken-dialog header, .ken-dialog footer, .job-row > div { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+.ken-dialog header h2 { font-family:var(--font-serif-en);font-size:21px;font-weight:500; }
+.ken-dialog footer { justify-content:flex-end; margin-top:16px; }
+.ken-dialog form > label { display:block; font-size:13px; margin-top:10px; }
+.ken-dialog .modal-input { margin:5px 0; }
+.ken-dialog .lib-tabs { margin:14px 0; }
+.drop-zone { border:1px dashed var(--border-strong);padding:16px;border-radius:8px; }
+.drop-zone input, .drop-zone small {display:block;margin-top:8px;}
+.job-row {padding:12px 0;border-bottom:1px solid var(--border-hairline);font-size:12px;color:var(--ink-muted);}
+.job-row strong {font-weight:500;color:var(--ink-primary);}
+.job-row progress {width:100%;height:3px;accent-color:var(--ink-primary);}
+.job-row pre {white-space:pre-wrap;overflow-wrap:anywhere;}
+.book-entry .book-row {width:100%;}
+.book-actions {display:flex;justify-content:flex-end;gap:14px;opacity:0;margin:2px 8px 8px;}
+.book-entry:is(:hover,:focus-within) .book-actions {opacity:1;}
+@media(hover:none) { .book-actions {opacity:1;} }
+.yt-frame { position:absolute; right:0; bottom:calc(100% + 8px); width:240px;height:200px;background:#171717;box-shadow:var(--shadow-soft); }
+.audio-dock input[type=range] {width:100%; accent-color:var(--ink-primary);}
+@media(max-width:600px){.audio-dock{flex-wrap:wrap;gap:7px;}.audio-meta{min-width:100px;}.lib-header-actions{flex-wrap:wrap;justify-content:flex-end;}}
