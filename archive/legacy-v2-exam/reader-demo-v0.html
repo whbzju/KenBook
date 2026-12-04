@@ -1,0 +1,2756 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="paper" data-font="serif" data-size="md">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Risk Models, Pod Shops &amp; Surviving Factor Crowding — KenBook Reader Demo</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Noto+Serif+SC:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    /* =====================================================================
+       Design System — Kindle-inspired Calm Typography & Layered Aesthetics
+       ===================================================================== */
+    :root {
+      /* Layout */
+      --measure: 660px;
+      --topbar-h: 48px;
+      --drawer-w: 360px;
+      --radius-sm: 6px;
+      --radius-md: 10px;
+      --radius-lg: 14px;
+
+      /* Typography */
+      --font-serif-en: "Newsreader", "Charter", "Iowan Old Style", Georgia, "Times New Roman", serif;
+      --font-serif-zh: "Noto Serif SC", "Songti SC", "STSong", "Source Han Serif SC", serif;
+      --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+      --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, monospace;
+
+      --body-size: 18.5px;
+      --body-lh: 1.76;
+      --zh-size: 15.5px;
+      --zh-lh: 1.86;
+
+      /* Motion */
+      --ease-calm: cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    /* Size scales */
+    html[data-size="sm"] {
+      --body-size: 16.8px;
+      --body-lh: 1.74;
+      --zh-size: 14.5px;
+    }
+    html[data-size="md"] {
+      --body-size: 18.5px;
+      --body-lh: 1.76;
+      --zh-size: 15.5px;
+    }
+    html[data-size="lg"] {
+      --body-size: 20.5px;
+      --body-lh: 1.78;
+      --zh-size: 16.8px;
+    }
+
+    /* Font family switch */
+    html[data-font="serif"] {
+      --font-prose: var(--font-serif-en), var(--font-serif-zh);
+      --font-zh-prose: var(--font-serif-zh), var(--font-sans);
+    }
+    html[data-font="sans"] {
+      --font-prose: var(--font-sans);
+      --font-zh-prose: var(--font-sans);
+    }
+
+    /* Theme 1: Warm Book Paper (Default) */
+    html[data-theme="paper"] {
+      --bg-page: #F6F2E9;
+      --bg-surface: #FAF7F0;
+      --bg-subtle: #EEE8DC;
+      --bg-topbar: rgba(246, 242, 233, 0.88);
+      --bg-hover-wash: rgba(36, 33, 29, 0.045);
+
+      --ink-primary: #24211D;
+      --ink-secondary: #5E584F;
+      --ink-muted: #938B7F;
+      --ink-faint: #B6AFA3;
+
+      --border-hairline: rgba(36, 33, 29, 0.085);
+      --border-strong: rgba(36, 33, 29, 0.16);
+      --shadow-popover: 0 12px 32px -8px rgba(36, 28, 16, 0.14), 0 2px 6px rgba(36, 28, 16, 0.06);
+      --shadow-drawer: 0 0 40px rgba(36, 28, 16, 0.10);
+
+      /* Speaker accents (muted, editorial) */
+      --speaker-host: #B4823E;
+      --speaker-host-bg: rgba(180, 130, 62, 0.10);
+      --speaker-guest: #466F8E;
+      --speaker-guest-bg: rgba(70, 111, 142, 0.10);
+
+      /* Silent annotation palette — whisper-quiet resting state */
+      --c-term: #2E628A;
+      --c-term-line: rgba(46, 98, 138, 0.42);
+      --c-term-wash: rgba(46, 98, 138, 0.09);
+
+      --c-vocab: #4F7252;
+      --c-vocab-line: rgba(79, 114, 82, 0.40);
+      --c-vocab-wash: rgba(79, 114, 82, 0.09);
+
+      --c-entity: #9B6439;
+      --c-entity-line: rgba(155, 100, 57, 0.40);
+      --c-entity-wash: rgba(155, 100, 57, 0.09);
+
+      --c-note: #7A5A86;
+      --c-note-line: rgba(122, 90, 134, 0.40);
+      --c-note-wash: rgba(122, 90, 134, 0.09);
+
+      --flash-bg: rgba(180, 130, 62, 0.14);
+      --progress-bar: rgba(36, 33, 29, 0.35);
+      --paper-grain-opacity: 0.025;
+    }
+
+    /* Theme 2: E-Ink Minimal (Kindle Paperwhite spirit) */
+    html[data-theme="eink"] {
+      --bg-page: #F1F1ED;
+      --bg-surface: #F7F7F4;
+      --bg-subtle: #E6E6E1;
+      --bg-topbar: rgba(241, 241, 237, 0.90);
+      --bg-hover-wash: rgba(24, 24, 23, 0.045);
+
+      --ink-primary: #1B1B1A;
+      --ink-secondary: #545450;
+      --ink-muted: #868680;
+      --ink-faint: #AEAEA7;
+
+      --border-hairline: rgba(27, 27, 26, 0.09);
+      --border-strong: rgba(27, 27, 26, 0.18);
+      --shadow-popover: 0 12px 28px -8px rgba(0, 0, 0, 0.12), 0 2px 6px rgba(0, 0, 0, 0.05);
+      --shadow-drawer: 0 0 36px rgba(0, 0, 0, 0.08);
+
+      --speaker-host: #6E6A60;
+      --speaker-host-bg: rgba(110, 106, 96, 0.10);
+      --speaker-guest: #3E4F5E;
+      --speaker-guest-bg: rgba(62, 79, 94, 0.10);
+
+      --c-term: #2B5373;
+      --c-term-line: rgba(43, 83, 115, 0.40);
+      --c-term-wash: rgba(43, 83, 115, 0.08);
+
+      --c-vocab: #446249;
+      --c-vocab-line: rgba(68, 98, 73, 0.38);
+      --c-vocab-wash: rgba(68, 98, 73, 0.08);
+
+      --c-entity: #7C583B;
+      --c-entity-line: rgba(124, 88, 59, 0.38);
+      --c-entity-wash: rgba(124, 88, 59, 0.08);
+
+      --c-note: #634E6D;
+      --c-note-line: rgba(99, 78, 109, 0.38);
+      --c-note-wash: rgba(99, 78, 109, 0.08);
+
+      --flash-bg: rgba(43, 83, 115, 0.12);
+      --progress-bar: rgba(27, 27, 26, 0.38);
+      --paper-grain-opacity: 0.015;
+    }
+
+    /* Theme 3: Night Warm Dark (Refined, low-glare) */
+    html[data-theme="night"] {
+      --bg-page: #151618;
+      --bg-surface: #1C1E21;
+      --bg-subtle: #23262A;
+      --bg-topbar: rgba(21, 22, 24, 0.88);
+      --bg-hover-wash: rgba(216, 213, 206, 0.06);
+
+      --ink-primary: #D8D5CE;
+      --ink-secondary: #98948B;
+      --ink-muted: #6C6962;
+      --ink-faint: #4A4843;
+
+      --border-hairline: rgba(216, 213, 206, 0.085);
+      --border-strong: rgba(216, 213, 206, 0.16);
+      --shadow-popover: 0 18px 44px -8px rgba(0, 0, 0, 0.65), 0 2px 8px rgba(0, 0, 0, 0.4);
+      --shadow-drawer: 0 0 48px rgba(0, 0, 0, 0.55);
+
+      --speaker-host: #CFA059;
+      --speaker-host-bg: rgba(207, 160, 89, 0.13);
+      --speaker-guest: #75A6CF;
+      --speaker-guest-bg: rgba(117, 166, 207, 0.13);
+
+      --c-term: #83B4DC;
+      --c-term-line: rgba(131, 180, 220, 0.44);
+      --c-term-wash: rgba(131, 180, 220, 0.13);
+
+      --c-vocab: #90BC94;
+      --c-vocab-line: rgba(144, 188, 148, 0.40);
+      --c-vocab-wash: rgba(144, 188, 148, 0.12);
+
+      --c-entity: #D4A172;
+      --c-entity-line: rgba(212, 161, 114, 0.42);
+      --c-entity-wash: rgba(212, 161, 114, 0.12);
+
+      --c-note: #B89AC6;
+      --c-note-line: rgba(184, 154, 198, 0.42);
+      --c-note-wash: rgba(184, 154, 198, 0.13);
+
+      --flash-bg: rgba(207, 160, 89, 0.16);
+      --progress-bar: rgba(216, 213, 206, 0.32);
+      --paper-grain-opacity: 0;
+    }
+
+    /* =====================================================================
+       Reset & Base
+       ===================================================================== */
+    *, *::before, *::after { box-sizing: border-box; }
+
+    html {
+      scroll-behavior: smooth;
+      background: var(--bg-page);
+      color: var(--ink-primary);
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+      text-rendering: optimizeLegibility;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: var(--bg-page);
+      color: var(--ink-primary);
+      font-family: var(--font-sans);
+      transition: background-color 0.25s ease, color 0.25s ease;
+      position: relative;
+    }
+
+    /* Ultra-subtle organic paper grain overlay */
+    body::before {
+      content: "";
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 0;
+      opacity: var(--paper-grain-opacity);
+      background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+    }
+
+    button {
+      font-family: inherit;
+      color: inherit;
+      background: none;
+      border: none;
+      cursor: pointer;
+      padding: 0;
+    }
+
+    button:focus-visible {
+      outline: 1.5px solid var(--c-term);
+      outline-offset: 2px;
+      border-radius: 4px;
+    }
+
+    /* =====================================================================
+       Top Progress Line & Chrome-less Header
+       ===================================================================== */
+    .progress-track {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 2px;
+      z-index: 60;
+      pointer-events: none;
+    }
+    .progress-fill {
+      height: 100%;
+      width: 0%;
+      background: var(--progress-bar);
+      transition: width 0.1s linear;
+    }
+
+    .topbar {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: var(--topbar-h);
+      z-index: 50;
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
+      align-items: center;
+      padding: 0 20px;
+      background: var(--bg-topbar);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border-bottom: 1px solid var(--border-hairline);
+      transition: opacity 0.35s var(--ease-calm), transform 0.35s var(--ease-calm), background-color 0.25s ease;
+    }
+
+    /* Auto-recede while reading downward */
+    .topbar.receded {
+      opacity: 0.14;
+    }
+    .topbar.receded:hover,
+    .topbar.receded:focus-within {
+      opacity: 1;
+    }
+
+    .topbar-left {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      min-width: 0;
+    }
+
+    .topbar-title {
+      font-family: var(--font-serif-en);
+      font-size: 13.5px;
+      color: var(--ink-muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      opacity: 0;
+      transform: translateY(2px);
+      transition: opacity 0.25s ease, transform 0.25s ease;
+    }
+    .topbar-title.visible {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    .topbar-center {
+      display: flex;
+      align-items: center;
+      gap: 2px;
+    }
+
+    .topbar-right {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 6px;
+    }
+
+    .icon-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      height: 30px;
+      padding: 0 9px;
+      border-radius: var(--radius-sm);
+      font-size: 12.5px;
+      color: var(--ink-secondary);
+      transition: background-color 0.16s ease, color 0.16s ease;
+    }
+    .icon-btn:hover, .icon-btn.active {
+      background: var(--bg-hover-wash);
+      color: var(--ink-primary);
+    }
+    .icon-btn svg {
+      width: 15px;
+      height: 15px;
+      stroke-width: 1.65;
+      flex-shrink: 0;
+    }
+
+    .topbar-sep {
+      width: 1px;
+      height: 14px;
+      background: var(--border-hairline);
+      margin: 0 6px;
+    }
+
+    /* Layer Toggle Pills — Minimal, quiet */
+    .layer-toggle {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      height: 28px;
+      padding: 0 9px;
+      border-radius: var(--radius-sm);
+      font-size: 12px;
+      letter-spacing: 0.01em;
+      color: var(--ink-muted);
+      transition: background-color 0.15s ease, color 0.15s ease, opacity 0.15s ease;
+      white-space: nowrap;
+    }
+    .layer-toggle:hover {
+      background: var(--bg-hover-wash);
+      color: var(--ink-primary);
+    }
+    .layer-toggle.on {
+      color: var(--ink-primary);
+      font-weight: 500;
+    }
+    .layer-toggle .dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: currentColor;
+      opacity: 0.25;
+      transition: opacity 0.15s ease, transform 0.15s ease;
+    }
+    .layer-toggle.on .dot {
+      opacity: 0.85;
+    }
+    .layer-toggle[data-layer="term"] .dot { background: var(--c-term); }
+    .layer-toggle[data-layer="vocab"] .dot { background: var(--c-vocab); }
+    .layer-toggle[data-layer="entity"] .dot { background: var(--c-entity); }
+    .layer-toggle[data-layer="note"] .dot { background: var(--c-note); }
+
+    .layer-toggle.pure-active {
+      background: var(--bg-subtle);
+      color: var(--ink-primary);
+      font-weight: 500;
+    }
+
+    .badge-count {
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      padding: 1px 5px;
+      border-radius: 99px;
+      background: var(--bg-subtle);
+      color: var(--ink-secondary);
+      min-width: 18px;
+      text-align: center;
+    }
+
+    /* =====================================================================
+       Appearance Popover (Aa)
+       ===================================================================== */
+    .aa-popover {
+      position: fixed;
+      top: calc(var(--topbar-h) + 8px);
+      right: 20px;
+      width: 268px;
+      padding: 16px;
+      border-radius: var(--radius-md);
+      background: var(--bg-surface);
+      border: 1px solid var(--border-hairline);
+      box-shadow: var(--shadow-popover);
+      z-index: 70;
+      opacity: 0;
+      transform: translateY(-6px) scale(0.98);
+      pointer-events: none;
+      transition: opacity 0.18s var(--ease-calm), transform 0.18s var(--ease-calm);
+    }
+    .aa-popover.open {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+      pointer-events: auto;
+    }
+    .aa-group {
+      margin-bottom: 14px;
+    }
+    .aa-group:last-child { margin-bottom: 0; }
+    .aa-label {
+      font-size: 11px;
+      color: var(--ink-muted);
+      letter-spacing: 0.04em;
+      margin-bottom: 8px;
+      display: block;
+    }
+    .aa-row {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+    }
+    .aa-row.two { grid-template-columns: repeat(2, 1fr); }
+    .aa-opt {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      padding: 8px 6px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border-hairline);
+      font-size: 12px;
+      color: var(--ink-secondary);
+      transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+    }
+    .aa-opt:hover { border-color: var(--border-strong); color: var(--ink-primary); }
+    .aa-opt.active {
+      border-color: var(--ink-primary);
+      color: var(--ink-primary);
+      font-weight: 500;
+      background: var(--bg-hover-wash);
+    }
+    .swatch {
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      border: 1px solid rgba(128, 128, 128, 0.25);
+    }
+    .swatch.paper { background: #F6F2E9; }
+    .swatch.eink { background: #F1F1ED; }
+    .swatch.night { background: #181A1D; }
+
+    .aa-shortcuts {
+      margin-top: 12px;
+      padding-top: 12px;
+      border-top: 1px solid var(--border-hairline);
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px 10px;
+      font-size: 11px;
+      color: var(--ink-muted);
+    }
+    .kbd {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      padding: 1px 5px;
+      border-radius: 4px;
+      border: 1px solid var(--border-hairline);
+      background: var(--bg-subtle);
+      color: var(--ink-secondary);
+      margin-right: 4px;
+    }
+
+    /* =====================================================================
+       Main Reading Canvas — Centered Calm Column
+       ===================================================================== */
+    .reading-shell {
+      position: relative;
+      z-index: 1;
+      max-width: var(--measure);
+      margin: 0 auto;
+      padding: calc(var(--topbar-h) + 56px) 24px 140px;
+      transition: transform 0.32s var(--ease-calm);
+    }
+
+    /* Title Page / Masthead */
+    .masthead {
+      padding-bottom: 34px;
+      margin-bottom: 44px;
+      border-bottom: 1px solid var(--border-hairline);
+    }
+    .masthead-kicker {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 11px;
+      letter-spacing: 0.11em;
+      text-transform: uppercase;
+      color: var(--ink-muted);
+      margin-bottom: 16px;
+    }
+    .masthead-kicker .pill {
+      padding: 2px 7px;
+      border-radius: 99px;
+      background: var(--bg-subtle);
+      color: var(--ink-secondary);
+      letter-spacing: 0.04em;
+      text-transform: none;
+      font-size: 11px;
+    }
+    .masthead h1 {
+      font-family: var(--font-serif-en);
+      font-weight: 500;
+      font-size: clamp(28px, 4.2vw, 38px);
+      line-height: 1.22;
+      letter-spacing: -0.015em;
+      margin: 0 0 14px;
+      color: var(--ink-primary);
+    }
+    .masthead-sub {
+      font-family: var(--font-zh-prose);
+      font-size: 15.5px;
+      line-height: 1.7;
+      color: var(--ink-secondary);
+      margin: 0 0 22px;
+    }
+    .masthead-meta {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px 18px;
+      font-size: 12.5px;
+      color: var(--ink-muted);
+    }
+    .masthead-meta a {
+      color: var(--ink-secondary);
+      text-decoration: none;
+      border-bottom: 1px dotted var(--border-strong);
+      transition: color 0.15s ease;
+    }
+    .masthead-meta a:hover { color: var(--ink-primary); }
+
+    /* Optional collapsible 30-second briefing */
+    .briefing {
+      margin-top: 24px;
+      border: 1px solid var(--border-hairline);
+      border-radius: var(--radius-md);
+      background: var(--bg-surface);
+      overflow: hidden;
+    }
+    .briefing-toggle {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 11px 16px;
+      font-size: 12.5px;
+      color: var(--ink-secondary);
+      transition: background-color 0.15s ease;
+    }
+    .briefing-toggle:hover { background: var(--bg-hover-wash); }
+    .briefing-toggle .chevron {
+      transition: transform 0.22s var(--ease-calm);
+      color: var(--ink-muted);
+    }
+    .briefing.open .briefing-toggle .chevron { transform: rotate(180deg); }
+    .briefing-body {
+      display: none;
+      padding: 0 18px 16px;
+      font-family: var(--font-zh-prose);
+      font-size: 14px;
+      line-height: 1.8;
+      color: var(--ink-secondary);
+      border-top: 1px solid var(--border-hairline);
+    }
+    .briefing.open .briefing-body { display: block; }
+    .briefing-body ul {
+      margin: 12px 0 0;
+      padding-left: 18px;
+    }
+    .briefing-body li { margin-bottom: 6px; }
+    .briefing-body li:last-child { margin-bottom: 0; }
+
+    /* =====================================================================
+       Chapters & Speaker Turns (Original Unedited Prose First!)
+       ===================================================================== */
+    .chapter {
+      margin-bottom: 64px;
+      scroll-margin-top: 76px;
+    }
+    .chapter-head {
+      margin-bottom: 30px;
+      padding-bottom: 14px;
+      border-bottom: 1px solid var(--border-hairline);
+    }
+    .chapter-kicker {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      color: var(--ink-muted);
+      margin-bottom: 8px;
+      font-variant-numeric: tabular-nums;
+    }
+    .chapter-head h2 {
+      font-family: var(--font-serif-en);
+      font-weight: 500;
+      font-size: 22px;
+      line-height: 1.32;
+      margin: 0 0 6px;
+      color: var(--ink-primary);
+      letter-spacing: -0.01em;
+    }
+    .chapter-gist {
+      font-family: var(--font-zh-prose);
+      font-size: 13.5px;
+      line-height: 1.65;
+      color: var(--ink-muted);
+      margin: 0;
+    }
+
+    /* Speaker Turn — Minimal Editorial Rhythm */
+    .turn {
+      position: relative;
+      padding: 4px 0 4px 20px;
+      margin-bottom: 34px;
+      border-left: 2px solid var(--border-hairline);
+      border-radius: 2px;
+      scroll-margin-top: 84px;
+      transition: background-color 0.4s ease, border-color 0.25s ease;
+    }
+    .turn[data-role="host"] { border-left-color: color-mix(in srgb, var(--speaker-host) 45%, transparent); }
+    .turn[data-role="guest"] { border-left-color: color-mix(in srgb, var(--speaker-guest) 45%, transparent); }
+    .turn:hover[data-role="host"] { border-left-color: var(--speaker-host); }
+    .turn:hover[data-role="guest"] { border-left-color: var(--speaker-guest); }
+
+    .turn.flash {
+      animation: gentleFlash 1.8s var(--ease-calm);
+    }
+    @keyframes gentleFlash {
+      0% { background-color: var(--flash-bg); }
+      100% { background-color: transparent; }
+    }
+
+    .turn-meta {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 10px;
+      gap: 12px;
+    }
+    .turn-who {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .speaker-name {
+      font-size: 12px;
+      font-weight: 500;
+      letter-spacing: 0.02em;
+      padding: 2px 8px;
+      border-radius: 4px;
+    }
+    .turn[data-role="host"] .speaker-name {
+      color: var(--speaker-host);
+      background: var(--speaker-host-bg);
+    }
+    .turn[data-role="guest"] .speaker-name {
+      color: var(--speaker-guest);
+      background: var(--speaker-guest-bg);
+    }
+
+    .timestamp-link {
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      color: var(--ink-muted);
+      text-decoration: none;
+      font-variant-numeric: tabular-nums;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 5px;
+      border-radius: 4px;
+      transition: color 0.15s ease, background-color 0.15s ease;
+    }
+    .timestamp-link:hover {
+      color: var(--ink-primary);
+      background: var(--bg-hover-wash);
+    }
+
+    .turn-actions {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      opacity: 0.42;
+      transition: opacity 0.2s ease;
+    }
+    .turn:hover .turn-actions,
+    .turn.show-zh .turn-actions,
+    .turn-actions:focus-within {
+      opacity: 1;
+    }
+
+    .turn-btn {
+      font-size: 11.5px;
+      color: var(--ink-muted);
+      padding: 2px 7px;
+      border-radius: 4px;
+      border: 1px solid transparent;
+      transition: all 0.15s ease;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .turn-btn:hover {
+      color: var(--ink-primary);
+      background: var(--bg-hover-wash);
+      border-color: var(--border-hairline);
+    }
+    .turn-btn.active {
+      color: var(--ink-primary);
+      background: var(--bg-subtle);
+      border-color: var(--border-hairline);
+    }
+
+    /* Original Prose — The Star of the Show */
+    .turn-prose {
+      font-family: var(--font-prose);
+      font-size: var(--body-size);
+      line-height: var(--body-lh);
+      color: var(--ink-primary);
+      font-variant-numeric: oldstyle-nums proportional-nums;
+      margin: 0;
+    }
+    .turn-prose p {
+      margin: 0 0 0.95em;
+    }
+    .turn-prose p:last-child {
+      margin-bottom: 0;
+    }
+
+    /* Subtle visual cue for a recurring core quote inside the original text */
+    .quote-mark {
+      border-radius: 3px;
+      background: linear-gradient(to top, color-mix(in srgb, var(--speaker-host) 11%, transparent) 38%, transparent 38%);
+      cursor: pointer;
+      transition: background 0.18s ease;
+    }
+    .quote-mark:hover {
+      background: color-mix(in srgb, var(--speaker-host) 16%, transparent);
+    }
+    body.pure-mode .quote-mark {
+      background: none;
+      cursor: text;
+    }
+
+    /* Hidden-by-Default Pre-compiled Translation */
+    .turn-zh {
+      display: grid;
+      grid-template-rows: 0fr;
+      opacity: 0;
+      margin-top: 0;
+      transition: grid-template-rows 0.28s var(--ease-calm), opacity 0.24s ease, margin-top 0.24s ease;
+    }
+    .turn.show-zh .turn-zh {
+      grid-template-rows: 1fr;
+      opacity: 1;
+      margin-top: 14px;
+    }
+    .turn-zh-inner {
+      overflow: hidden;
+    }
+    .turn-zh-box {
+      padding: 12px 15px;
+      border-radius: var(--radius-sm);
+      background: var(--bg-surface);
+      border: 1px solid var(--border-hairline);
+      border-left: 2px solid var(--border-strong);
+      font-family: var(--font-zh-prose);
+      font-size: var(--zh-size);
+      line-height: var(--zh-lh);
+      color: var(--ink-secondary);
+    }
+    .turn-zh-box p {
+      margin: 0 0 0.7em;
+    }
+    .turn-zh-box p:last-child { margin-bottom: 0; }
+    .zh-tag {
+      font-family: var(--font-sans);
+      font-size: 10.5px;
+      color: var(--ink-muted);
+      margin-right: 6px;
+      letter-spacing: 0.04em;
+      user-select: none;
+    }
+
+    /* =====================================================================
+       Silent Inline Annotations — Whisper Quiet Until Hovered
+       ===================================================================== */
+    .ann {
+      position: relative;
+      cursor: pointer;
+      border-radius: 3px;
+      padding: 0 1px;
+      margin: 0 -1px;
+      text-decoration-line: underline;
+      text-decoration-style: dotted;
+      text-decoration-thickness: 1.2px;
+      text-underline-offset: 4px;
+      transition: background-color 0.16s ease, text-decoration-color 0.16s ease;
+    }
+
+    .ann[data-type="term"] { text-decoration-color: var(--c-term-line); }
+    .ann[data-type="term"]:hover, .ann[data-type="term"].active {
+      background-color: var(--c-term-wash);
+      text-decoration-color: var(--c-term);
+      text-decoration-style: solid;
+    }
+
+    .ann[data-type="vocab"] { text-decoration-color: var(--c-vocab-line); }
+    .ann[data-type="vocab"]:hover, .ann[data-type="vocab"].active {
+      background-color: var(--c-vocab-wash);
+      text-decoration-color: var(--c-vocab);
+      text-decoration-style: solid;
+    }
+
+    .ann[data-type="entity"] { text-decoration-color: var(--c-entity-line); }
+    .ann[data-type="entity"]:hover, .ann[data-type="entity"].active {
+      background-color: var(--c-entity-wash);
+      text-decoration-color: var(--c-entity);
+      text-decoration-style: solid;
+    }
+
+    .ann[data-type="note"] {
+      text-decoration-style: dashed;
+      text-decoration-color: var(--c-note-line);
+    }
+    .ann[data-type="note"]:hover, .ann[data-type="note"].active {
+      background-color: var(--c-note-wash);
+      text-decoration-color: var(--c-note);
+      text-decoration-style: solid;
+    }
+
+    /* Layer visibility toggles & Mastered silence */
+    body.pure-mode .ann,
+    body.hide-term .ann[data-type="term"],
+    body.hide-vocab .ann[data-type="vocab"],
+    body.hide-entity .ann[data-type="entity"],
+    body.hide-note .ann[data-type="note"],
+    .ann.mastered {
+      text-decoration: none;
+      background-color: transparent !important;
+      cursor: text;
+      pointer-events: none;
+    }
+
+    /* =====================================================================
+       L1 Hover Popover — 0.5-second Crisp Glance
+       ===================================================================== */
+    .l1-popover {
+      position: fixed;
+      z-index: 80;
+      width: 312px;
+      max-width: calc(100vw - 24px);
+      padding: 13px 15px 11px;
+      border-radius: var(--radius-md);
+      background: var(--bg-surface);
+      border: 1px solid var(--border-strong);
+      box-shadow: var(--shadow-popover);
+      opacity: 0;
+      transform: translateY(4px);
+      pointer-events: none;
+      transition: opacity 0.14s var(--ease-calm), transform 0.14s var(--ease-calm);
+    }
+    .l1-popover.visible {
+      opacity: 1;
+      transform: translateY(0);
+      pointer-events: auto;
+    }
+
+    .l1-head {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 6px;
+    }
+    .l1-title {
+      font-family: var(--font-serif-en);
+      font-size: 15px;
+      font-weight: 600;
+      color: var(--ink-primary);
+      line-height: 1.3;
+    }
+    .l1-badge {
+      font-size: 10.5px;
+      padding: 1px 6px;
+      border-radius: 4px;
+      white-space: nowrap;
+      font-weight: 500;
+      flex-shrink: 0;
+    }
+    .l1-badge.term { color: var(--c-term); background: var(--c-term-wash); }
+    .l1-badge.vocab { color: var(--c-vocab); background: var(--c-vocab-wash); }
+    .l1-badge.entity { color: var(--c-entity); background: var(--c-entity-wash); }
+    .l1-badge.note { color: var(--c-note); background: var(--c-note-wash); }
+
+    .l1-backref {
+      font-size: 11px;
+      color: var(--ink-muted);
+      margin-bottom: 6px;
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .l1-backref button {
+      color: var(--c-term);
+      font-size: 11px;
+      text-decoration: underline;
+      text-decoration-style: dotted;
+      text-underline-offset: 2px;
+    }
+
+    .l1-body {
+      font-family: var(--font-zh-prose);
+      font-size: 13.5px;
+      line-height: 1.65;
+      color: var(--ink-secondary);
+      margin: 0;
+    }
+
+    .l1-foot {
+      margin-top: 10px;
+      padding-top: 8px;
+      border-top: 1px solid var(--border-hairline);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11.5px;
+    }
+    .l1-link {
+      color: var(--ink-muted);
+      transition: color 0.14s ease;
+    }
+    .l1-link:hover { color: var(--ink-primary); }
+    .l1-master-btn {
+      color: var(--ink-muted);
+      padding: 2px 7px;
+      border-radius: 4px;
+      transition: all 0.14s ease;
+    }
+    .l1-master-btn:hover {
+      color: var(--ink-primary);
+      background: var(--bg-hover-wash);
+    }
+
+    /* =====================================================================
+       Drawers (Left Stereoscopic Index & Right L2 Deep Dive / Notes)
+       ===================================================================== */
+    .scrim {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.16);
+      z-index: 62;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.25s ease;
+    }
+    .scrim.visible {
+      opacity: 1;
+      pointer-events: auto;
+    }
+    @media (min-width: 1380px) {
+      /* On wide desktop, drawers float calmly in the side margins without darkening the book */
+      .scrim.visible {
+        background: transparent;
+        pointer-events: none;
+      }
+    }
+
+    .drawer {
+      position: fixed;
+      top: var(--topbar-h);
+      bottom: 0;
+      width: var(--drawer-w);
+      max-width: 92vw;
+      background: var(--bg-surface);
+      z-index: 65;
+      display: flex;
+      flex-direction: column;
+      box-shadow: var(--shadow-drawer);
+      transition: transform 0.3s var(--ease-calm), background-color 0.25s ease;
+    }
+    .drawer.left {
+      left: 0;
+      border-right: 1px solid var(--border-hairline);
+      transform: translateX(-102%);
+    }
+    .drawer.right {
+      right: 0;
+      border-left: 1px solid var(--border-hairline);
+      transform: translateX(102%);
+    }
+    .drawer.open {
+      transform: translateX(0);
+    }
+
+    .drawer-head {
+      padding: 14px 18px 12px;
+      border-bottom: 1px solid var(--border-hairline);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-shrink: 0;
+    }
+    .drawer-title {
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--ink-primary);
+      letter-spacing: 0.02em;
+    }
+    .drawer-close {
+      width: 26px;
+      height: 26px;
+      border-radius: var(--radius-sm);
+      display: grid;
+      place-items: center;
+      color: var(--ink-muted);
+      font-size: 16px;
+      transition: background-color 0.15s ease, color 0.15s ease;
+    }
+    .drawer-close:hover {
+      background: var(--bg-hover-wash);
+      color: var(--ink-primary);
+    }
+
+    /* Index Tabs */
+    .index-tabs {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      padding: 8px 12px 0;
+      border-bottom: 1px solid var(--border-hairline);
+      flex-shrink: 0;
+    }
+    .index-tab {
+      font-size: 12px;
+      color: var(--ink-muted);
+      padding: 7px 4px 9px;
+      text-align: center;
+      border-bottom: 1.5px solid transparent;
+      transition: color 0.15s ease, border-color 0.15s ease;
+    }
+    .index-tab:hover { color: var(--ink-primary); }
+    .index-tab.active {
+      color: var(--ink-primary);
+      font-weight: 500;
+      border-bottom-color: var(--ink-primary);
+    }
+
+    .drawer-body {
+      flex: 1;
+      overflow-y: auto;
+      padding: 16px 18px 28px;
+    }
+
+    /* Index Items */
+    .idx-card {
+      padding: 11px 12px;
+      border-radius: var(--radius-sm);
+      margin-bottom: 8px;
+      border: 1px solid transparent;
+      transition: background-color 0.15s ease, border-color 0.15s ease;
+      cursor: pointer;
+    }
+    .idx-card:hover {
+      background: var(--bg-hover-wash);
+      border-color: var(--border-hairline);
+    }
+    .idx-card.active-ch {
+      background: var(--bg-subtle);
+      border-color: var(--border-hairline);
+    }
+    .idx-meta {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--ink-muted);
+      margin-bottom: 4px;
+      font-variant-numeric: tabular-nums;
+    }
+    .idx-heading {
+      font-family: var(--font-serif-en);
+      font-size: 14.5px;
+      font-weight: 500;
+      color: var(--ink-primary);
+      line-height: 1.35;
+      margin-bottom: 4px;
+    }
+    .idx-desc {
+      font-family: var(--font-zh-prose);
+      font-size: 12.5px;
+      line-height: 1.6;
+      color: var(--ink-secondary);
+    }
+
+    .quote-idx-text {
+      font-family: var(--font-serif-en);
+      font-style: italic;
+      font-size: 14px;
+      line-height: 1.5;
+      color: var(--ink-primary);
+      margin-bottom: 6px;
+    }
+    .echo-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+      margin-top: 8px;
+    }
+    .echo-chip {
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      padding: 2px 7px;
+      border-radius: 4px;
+      background: var(--bg-subtle);
+      color: var(--ink-secondary);
+      border: 1px solid var(--border-hairline);
+      transition: all 0.14s ease;
+    }
+    .echo-chip:hover {
+      color: var(--ink-primary);
+      border-color: var(--border-strong);
+    }
+
+    /* Right L2 Deep Dive Styling */
+    .l2-section {
+      margin-bottom: 18px;
+      padding-bottom: 16px;
+      border-bottom: 1px solid var(--border-hairline);
+    }
+    .l2-section:last-child { border-bottom: none; }
+    .l2-kicker {
+      font-size: 11px;
+      color: var(--ink-muted);
+      letter-spacing: 0.04em;
+      margin-bottom: 7px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .l2-term-title {
+      font-family: var(--font-serif-en);
+      font-size: 21px;
+      font-weight: 500;
+      line-height: 1.25;
+      color: var(--ink-primary);
+      margin: 6px 0 4px;
+    }
+    .l2-cn-sub {
+      font-family: var(--font-zh-prose);
+      font-size: 13.5px;
+      color: var(--ink-muted);
+      margin-bottom: 12px;
+    }
+    .l2-text {
+      font-family: var(--font-zh-prose);
+      font-size: 14px;
+      line-height: 1.8;
+      color: var(--ink-secondary);
+      margin: 0;
+    }
+    .l2-callout {
+      padding: 11px 13px;
+      border-radius: var(--radius-sm);
+      background: var(--bg-subtle);
+      border-left: 2px solid var(--c-note);
+      font-family: var(--font-zh-prose);
+      font-size: 13.5px;
+      line-height: 1.75;
+      color: var(--ink-secondary);
+    }
+    .l2-actions {
+      display: flex;
+      gap: 8px;
+      margin-top: 14px;
+    }
+    .btn-subtle {
+      flex: 1;
+      height: 34px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border-hairline);
+      background: var(--bg-page);
+      font-size: 12.5px;
+      color: var(--ink-secondary);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      transition: all 0.15s ease;
+    }
+    .btn-subtle:hover {
+      border-color: var(--border-strong);
+      color: var(--ink-primary);
+    }
+    .btn-subtle.active {
+      background: var(--bg-subtle);
+      border-color: var(--ink-primary);
+      color: var(--ink-primary);
+      font-weight: 500;
+    }
+
+    /* Footer Colophon */
+    .colophon {
+      margin-top: 72px;
+      padding-top: 28px;
+      border-top: 1px solid var(--border-hairline);
+      text-align: center;
+      font-size: 12.5px;
+      color: var(--ink-muted);
+      line-height: 1.8;
+    }
+
+    /* Toast notification */
+    .toast {
+      position: fixed;
+      bottom: 24px;
+      left: 50%;
+      transform: translateX(-50%) translateY(12px);
+      background: var(--ink-primary);
+      color: var(--bg-page);
+      font-size: 12.5px;
+      padding: 8px 16px;
+      border-radius: 99px;
+      z-index: 90;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s ease, transform 0.2s var(--ease-calm);
+    }
+    .toast.show {
+      opacity: 0.94;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    /* Mobile tweaks */
+    @media (max-width: 760px) {
+      .topbar { padding: 0 12px; }
+      .topbar-title { display: none; }
+      .layer-toggle { padding: 0 6px; font-size: 11.5px; }
+      .layer-toggle .dot { display: none; }
+      .reading-shell { padding: calc(var(--topbar-h) + 32px) 18px 110px; }
+      .turn { padding-left: 14px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="progress-track"><div class="progress-fill" id="progressFill"></div></div>
+
+  <!-- Minimalist Chrome-less Top Bar -->
+  <header class="topbar" id="topbar">
+    <div class="topbar-left">
+      <button class="icon-btn" id="btnIndex" title="目录与立体索引 (I)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M4 6h16M4 12h11M4 18h14" stroke-linecap="round"/></svg>
+        <span>索引</span>
+      </button>
+      <span class="topbar-title" id="topbarTitle">Risk Models, Pod Shops &amp; Surviving Factor Crowding</span>
+    </div>
+
+    <nav class="topbar-center" aria-label="阅读图层开关">
+      <button class="layer-toggle" id="btnPure" title="纯净原文模式 (P)">纯净</button>
+      <span class="topbar-sep"></span>
+      <button class="layer-toggle on" data-layer="term" title="显示/隐藏投资专业词汇">
+        <span class="dot"></span>专业词
+      </button>
+      <button class="layer-toggle on" data-layer="vocab" title="显示/隐藏地道表达">
+        <span class="dot"></span>表达
+      </button>
+      <button class="layer-toggle on" data-layer="entity" title="显示/隐藏人物与典故">
+        <span class="dot"></span>典故
+      </button>
+      <button class="layer-toggle on" data-layer="note" title="显示/隐藏批注与前文呼应">
+        <span class="dot"></span>批注
+      </button>
+      <span class="topbar-sep"></span>
+      <button class="layer-toggle" id="btnAllZh" title="全局展开/收起段落译文 (T)">译文</button>
+    </nav>
+
+    <div class="topbar-right">
+      <button class="icon-btn" id="btnNotes" title="已掌握词表与收藏笔记">
+        <span>笔记</span>
+        <span class="badge-count" id="notesBadge">0</span>
+      </button>
+      <button class="icon-btn" id="btnAa" title="纸张主题与字排设置">
+        <span style="font-family: var(--font-serif-en); font-size: 14px;">Aa</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Appearance Popover -->
+  <div class="aa-popover" id="aaPopover" role="dialog" aria-label="排版与纸张设置">
+    <div class="aa-group">
+      <span class="aa-label">纸张主题</span>
+      <div class="aa-row">
+        <button class="aa-opt active" data-set-theme="paper"><span class="swatch paper"></span>暖纸</button>
+        <button class="aa-opt" data-set-theme="eink"><span class="swatch eink"></span>墨水</button>
+        <button class="aa-opt" data-set-theme="night"><span class="swatch night"></span>深夜</button>
+      </div>
+    </div>
+    <div class="aa-group">
+      <span class="aa-label">正文字体</span>
+      <div class="aa-row two">
+        <button class="aa-opt active" data-set-font="serif" style="font-family: var(--font-serif-en);">衬线 · 书卷</button>
+        <button class="aa-opt" data-set-font="sans" style="font-family: var(--font-sans);">无衬线 · 清晰</button>
+      </div>
+    </div>
+    <div class="aa-group">
+      <span class="aa-label">字号</span>
+      <div class="aa-row">
+        <button class="aa-opt" data-set-size="sm">小</button>
+        <button class="aa-opt active" data-set-size="md">标准</button>
+        <button class="aa-opt" data-set-size="lg">大</button>
+      </div>
+    </div>
+    <div class="aa-shortcuts">
+      <div><span class="kbd">I</span>立体索引</div>
+      <div><span class="kbd">T</span>全部译文</div>
+      <div><span class="kbd">P</span>纯净原文</div>
+      <div><span class="kbd">Esc</span>收起抽屉</div>
+    </div>
+  </div>
+
+  <!-- Scrim -->
+  <div class="scrim" id="scrim"></div>
+
+  <!-- Left Drawer: Stereoscopic Index -->
+  <aside class="drawer left" id="leftDrawer" aria-label="立体索引">
+    <div class="drawer-head">
+      <span class="drawer-title">立体索引</span>
+      <button class="drawer-close" id="closeLeft" aria-label="关闭">&times;</button>
+    </div>
+    <div class="index-tabs" role="tablist">
+      <button class="index-tab active" data-tab="outline">大纲</button>
+      <button class="index-tab" data-tab="quotes">金句</button>
+      <button class="index-tab" data-tab="terms">术语</button>
+      <button class="index-tab" data-tab="entities">延伸</button>
+    </div>
+    <div class="drawer-body" id="leftDrawerBody"></div>
+  </aside>
+
+  <!-- Right Drawer: L2 Deep Dive / Notes -->
+  <aside class="drawer right" id="rightDrawer" aria-label="深读与笔记">
+    <div class="drawer-head">
+      <span class="drawer-title" id="rightDrawerTitle">深读卡片</span>
+      <button class="drawer-close" id="closeRight" aria-label="关闭">&times;</button>
+    </div>
+    <div class="drawer-body" id="rightDrawerBody"></div>
+  </aside>
+
+  <!-- L1 Hover Popover -->
+  <div class="l1-popover" id="l1Popover" role="tooltip"></div>
+
+  <!-- Toast -->
+  <div class="toast" id="toast"></div>
+
+  <!-- Main Reading Shell -->
+  <main class="reading-shell" id="readingShell"></main>
+
+  <script>
+    /* =====================================================================
+       Structured eBook Data (Schema compatible with V1 Transcript & V2 Book)
+       ===================================================================== */
+    const EBOOK_DATA = {
+      doc_type: "transcript",
+      title: "Risk Models, Pod Shops & Surviving Factor Crowding",
+      subtitle_zh: "播客精读版：多策略平台的风控护栏、拥挤交易如何把 Alpha 变成隐形因子风险，以及市场风格切换时的仓位生存术",
+      source: {
+        channel: "Flirting with Models · Ep. Demo",
+        host: "Corey",
+        guest: "Richard",
+        duration: "48 min",
+        reading_time: "约 10 分钟",
+        video_url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+      },
+      reader_profile: "英语顺读 · 投资专业词全标 · 译文默认收起",
+      briefing: [
+        "多策略平台（Pod Shop）能持续做出高夏普，核心并非基金经理更会选股，而是总部用严格的「贝塔中性」与「特质风险占比」护栏，把非故意暴露的风格敞口全部剔除。",
+        "基本面经理最容易踩的坑是把「拥挤交易」当成自己的选股 Alpha——平时风平浪静，一旦发生平仓踩踏，原本看似分散的组合会瞬间高度同向暴跌。",
+        "面对不可预测的市场风格切换（Regime Shift），模型本身救不了你；真正决定存活的，是事前留足冗余的仓位规模与对尾部风险的敬畏。"
+      ],
+      chapters: [
+        {
+          id: "ch-1",
+          number: "01",
+          timestamp: "20:48",
+          seconds: 1248,
+          title: "Pod Shops & the Architecture of Risk Guardrails",
+          gist_zh: "为什么多策略平台要给基金经理套上风控护栏？哪几条约束最能真正提升长期业绩？",
+          turns: [
+            {
+              id: "t-1",
+              speaker: "Corey · 主持人",
+              role: "host",
+              timestamp: "20:48",
+              seconds: 1248,
+              paragraphs: [
+                "We {{ann:alluded-to|alluded to}} earlier sort of the rise of the {{ann:pod-shop|pod shop}} or the multi-manager platform model over the last decade, and I think there are some interesting lessons {{ann:gleaned-from|to be gleaned from}} the design there for independently managed fundamental managers. One of the things we see in those platforms is they put a set of {{ann:guardrails|guardrails}} around their PMs — either things from {{ann:beta-neutrality|beta neutrality constraints}} to limits on {{ann:idio-variance|idiosyncratic share of variance}}. From your perspective, which of those constraints do you think does the most to improve a PM's outcomes?"
+              ],
+              translation_zh: [
+                "我们刚才提到了过去十年多策略平台（Pod Shop）模式的崛起。我觉得他们的制度设计里，其实有很多值得独立基本面基金经理借鉴的地方。我们在这些平台上经常看到，总部会给基金经理套上一系列「风控护栏」，比如贝塔中性约束，或者限制个股特质方差占比。在你看来，这些约束里哪几条对提升基金经理业绩的帮助最大？"
+              ]
+            },
+            {
+              id: "t-2",
+              speaker: "Richard · 嘉宾",
+              role: "guest",
+              timestamp: "21:22",
+              seconds: 1282,
+              paragraphs: [
+                "The biggest drag on {{ann:sharpe-ratio|Sharpe ratio}} from a factor standpoint is typically {{ann:beta-and-style|beta and unintentional style tilts}}. Most fundamental PMs are genuinely good at picking stocks within a sector they have covered for fifteen years. Where they get hurt is taking massive accidental bets on interest rates, oil, or momentum without realizing it.",
+                "{{quote:q-risk-model|A risk model doesn't tell you what to buy; it tells you what bets you're accidentally making.}} Once you enforce a minimum {{ann:idio-variance|idiosyncratic share of variance}} — say seventy percent of your total risk must come from stock-specific ideas rather than macro or {{ann:factor-exposure|factor exposures}} — you force the PM to actually monetize their edge instead of riding a coin flip on the Fed."
+              ],
+              translation_zh: [
+                "从因子角度看，对夏普比率拖累最大的，通常是市场贝塔敞口和无意间形成的风格偏离。大多数基本面基金经理在自己深耕了十几年的行业里，选股能力其实很扎实。他们真正吃大亏的地方，在于不知不觉中对利率、油价或动量押了巨额赌注。",
+                "「风险模型不会告诉你该买什么，它告诉你的是你在不知不觉中押了什么注。」一旦你强制要求特质方差占比达到下限——比如总风险里至少 70% 必须来自个股本身的逻辑，而不是宏观或风格因子敞口——你就在逼着基金经理真正把自己的选股优势变现，而不是去赌美联储利率决议这枚硬币的正反面。"
+              ]
+            },
+            {
+              id: "t-3",
+              speaker: "Corey · 主持人",
+              role: "host",
+              timestamp: "22:45",
+              seconds: 1365,
+              paragraphs: [
+                "Right, and I imagine the pushback you hear from long-only or traditional hedge fund folks is: if you hedge out all the {{ann:factor-exposure|factor exposures}}, aren't you also {{ann:clipping-wings|clipping the wings}} of your best compounders? Sometimes a great business happens to sit inside a high-momentum, high-growth basket."
+              ],
+              translation_zh: [
+                "没错，我猜你肯定听过纯多头或传统对冲基金经理的反驳：如果把所有风格因子敞口都对冲掉，你岂不是也剪掉了那些最优秀复利股的翅膀？有时候一家好公司恰好就落在高动量、高成长的篮子里。"
+              ]
+            }
+          ]
+        },
+        {
+          id: "ch-2",
+          number: "02",
+          timestamp: "26:15",
+          seconds: 1575,
+          title: "When Crowding Turns Stock-Picking into Hidden Factor Risk",
+          gist_zh: "看似分散的个股逻辑，如何因为同行扎堆（Crowding）在平仓潮里演变成系统性暴跌？",
+          turns: [
+            {
+              id: "t-4",
+              speaker: "Richard · 嘉宾",
+              role: "guest",
+              timestamp: "26:15",
+              seconds: 1575,
+              paragraphs: [
+                "That's a completely fair critique, and it comes down to whether you are running levered {{ann:gross-exposure|gross exposure}} with tight {{ann:drawdown|drawdown}} limits. If you are unlevered and have ten-year capital, you can sit through a thirty percent style rotation. At a {{ann:pod-shop|pod shop}} running five-to-one gross, a style rotation wipes out your year in four days.",
+                "Even more subtle is {{ann:crowding|crowding}}. You might think you have a high {{ann:idio-variance|idiosyncratic share of variance}} based on historical covariance matrices. Then suddenly twenty other pods own the exact same long and short pairs. When one large platform gets a margin call and starts to {{ann:unwind|unwind}}, all those 'independent' stock ideas move in lockstep. We saw the blueprint for this back in {{ann:ltcm|Long-Term Capital Management}} in 1998, and we saw a modern echo in the quant quake of 2007."
+              ],
+              translation_zh: [
+                "这个批评完全合理，本质上取决于你是不是在严格回撤限制下跑着高杠杆的总敞口。如果你没加杠杆、手里拿的是十年期长钱，你完全可以硬扛一次 30% 的风格轮动。但如果在五倍总杠杆的多策略平台里，一次风格切换四天就能把你全年的收益清零。",
+                "更隐蔽的其实是「拥挤交易」。按历史协方差矩阵算下来，你可能以为自己的特质风险占比很高。结果突然之间，另外二十个团队手里拿着一模一样的多空配对。一旦某家大平台收到追加保证金通知开始集中平仓，所有这些看似「独立」的选股逻辑就会步调一致地暴跌。这套剧本我们早在 1998 年长期资本管理公司（LTCM）崩盘时就见过，2007 年的量化地震也是它的现代重演。"
+              ]
+            },
+            {
+              id: "t-5",
+              speaker: "Corey · 主持人",
+              role: "host",
+              timestamp: "28:40",
+              seconds: 1720,
+              paragraphs: [
+                "So it almost {{ann:echo-risk-model|circles back to your earlier point}} about accidental bets. Even if your spreadsheet says you're neutral to traditional factors, {{ann:crowding|crowding}} itself becomes a latent factor that only shows up when liquidity dries up."
+              ],
+              translation_zh: [
+                "所以这几乎又绕回了你刚才那个观点——关于「不知不觉押下的赌注」。哪怕你的表格显示你对传统因子已经完全中性，拥挤本身也会变成一种潜伏因子，只在流动性枯竭的那一刻突然现身。"
+              ]
+            },
+            {
+              id: "t-6",
+              speaker: "Richard · 嘉宾",
+              role: "guest",
+              timestamp: "29:12",
+              seconds: 1752,
+              paragraphs: [
+                "Exactly. {{quote:q-liquidity|Liquidity is a coward — it disappears the exact morning everybody needs it at once.}} That's why modern front-office risk teams spend half their time tracking short-interest concentration and prime-brokerage positioning, not just classic Barra style factors. {{ann:note-crowding-limit|Think of it as measuring how narrow the exit door is relative to the crowd inside the theater.}}"
+              ],
+              translation_zh: [
+                "正是如此。「流动性是个胆小鬼——在所有人同时最需要它的那个早晨，它会准时消失。」这也是为什么现代前台风控团队要把一半精力花在追踪做空拥挤度和主经纪商仓位分布上，而不仅仅盯着经典的 Barra 风格因子。你可以把它理解成：去测量剧场里逃生门的宽度，和剧场里挤着多少人之间的比例。"
+              ]
+            }
+          ]
+        },
+        {
+          id: "ch-3",
+          number: "03",
+          timestamp: "38:05",
+          seconds: 2285,
+          title: "Position Sizing, Kelly & Surviving Regime Shifts",
+          gist_zh: "面对无法预测的宏观风格切换，如何用半凯利思路与冗余仓位守住复利底线？",
+          turns: [
+            {
+              id: "t-7",
+              speaker: "Corey · 主持人",
+              role: "host",
+              timestamp: "38:05",
+              seconds: 2285,
+              paragraphs: [
+                "Let's bring this back to an individual investor or a smaller fund that doesn't have fifty risk quants and prime-broker flow data. When a macro {{ann:regime-shift|regime shift}} hits — like moving from a decade of zero rates to five percent rates — how should they think about position sizing and {{ann:tail-risk|tail risk}}?"
+              ],
+              translation_zh: [
+                "我们把话题拉回到个人投资者或者规模较小的基金——他们手里可没有五十个风控量化和主经纪商的资金流数据。当宏观环境发生范式切换时——比如从十年的零利率跳到 5% 的利率——他们应该怎么思考仓位管理和尾部风险？"
+              ]
+            },
+            {
+              id: "t-8",
+              speaker: "Richard · 嘉宾",
+              role: "guest",
+              timestamp: "39:10",
+              seconds: 2350,
+              paragraphs: [
+                "Look at {{ann:ed-thorp|Ed Thorp}} and the {{ann:kelly-criterion|Kelly criterion}}. Mathematically, full Kelly maximizes long-run compound growth, provided you know the true probabilities and payoffs. In real markets, your parameter estimates are always noisy, and during a {{ann:regime-shift|regime shift}} they aren't just noisy — they are flat-out wrong. Overbetting past the Kelly peak doesn't just add volatility; it actively destroys compound return.",
+                "So almost every seasoned practitioner operates at fractional Kelly — quarter or half sizing — and keeps {{ann:dry-powder|dry powder}} or explicit {{ann:convexity|convexity}} on the side. As {{ann:howard-marks|Howard Marks}} likes to remind people in {{ann:most-important-thing|The Most Important Thing}}, you can't predict the exact storm, but you can prepare the hull. {{ann:echo-risk-model-2|And again, the point of risk discipline isn't predicting tomorrow's winners — it's refusing to let a single blind spot knock you out of the game.}}"
+              ],
+              translation_zh: [
+                "看看爱德华·索普和凯利公式吧。从数学上讲，满仓凯利能最大化长期复利增长——但前提是你确切知道真实的胜率和赔率。在真实市场里，你的参数估计永远带着噪音；而在宏观范式切换期，参数不只是有噪音，而是彻头彻尾错了。一旦下注超过凯利峰值，增加的就不只是波动率，而是会实打实地摧毁长期复利。",
+                "所以几乎所有老练的实战派都只用分数凯利——四分之一或半凯利仓位——同时在手边保留弹药（现金）或者显性的凸性保护。就像霍华德·马克斯在《投资最重要的事》里反复提醒的那样，你无法精准预测暴风雨何时到来，但你可以提前加固船体。说到底，风控纪律的意义从来不是预测明天的赢家，而是绝不允许某一个盲区把你直接踢出牌局。"
+              ]
+            }
+          ]
+        }
+      ],
+
+      /* Annotations dictionary — L1 (short hover) + L2 (deep dive) */
+      annotations: {
+        "alluded-to": {
+          id: "alluded-to",
+          type: "vocab",
+          term: "alluded to",
+          cn: "间接提到 / 顺带提及",
+          l1: "在语境里指「前面顺口提到过、但还没展开细讲」，比 mentioned 更委婉、书面。",
+          l2_context: "主持人用来把话题自然衔接回前文铺垫过的背景，英文播客和专栏里极高频的过渡动词短语。",
+          l2_analogy: "常见搭配：allude to a problem（隐约提到某个问题）。"
+        },
+        "pod-shop": {
+          id: "pod-shop",
+          type: "term",
+          term: "pod shop",
+          cn: "多策略平台基金（俗称）",
+          first_turn: "t-1",
+          first_time: "20:48",
+          l1: "把资金拆给几十上百个独立小团队（Pod）并行运作的对冲基金平台，如 Millennium、Citadel、Point72。",
+          l2_mechanism: "总部统一提供高杠杆、主经纪商通道和铁血风控；每个 PM 只管自己的一小块策略（如消费股多空），一旦回撤触及红线（如 -5%）就会被大幅减仓甚至直接清退。",
+          l2_context: "整期节目拿 Pod Shop 当参照系，讨论它极端的风控纪律里，哪些值得独立投资人借鉴、哪些是高杠杆逼出来的副作用。",
+          l2_counter: "反方视角：Pod Shop 极度厌恶短期回撤，导致其天然排斥需要 3–5 年兑现的深度价值或长周期复利策略，也容易加剧市场短期拥挤度。"
+        },
+        "gleaned-from": {
+          id: "gleaned-from",
+          type: "vocab",
+          term: "to be gleaned from",
+          cn: "从中汲取 / 提炼出（经验或信息）",
+          l1: "原意是「麦收后捡拾散落麦穗」，引申为「从零散材料或他人经验里一点点提炼出有价值的启发」。",
+          l2_context: "这里指独立基本面经理虽然不照搬多策略平台的模式，但可以从其风控设计里汲取关键教训。"
+        },
+        "guardrails": {
+          id: "guardrails",
+          type: "vocab",
+          term: "guardrails",
+          cn: "护栏 / 边界约束",
+          l1: "金融与工程语境里的高频隐喻：不是手把手教你怎么开车，而是立好防撞栏，防止你冲出悬崖。",
+          l2_context: "与硬性指令（rules）不同，guardrails 强调在安全边界内给 PM 充分自由，只封杀致命错误。"
+        },
+        "beta-neutrality": {
+          id: "beta-neutrality",
+          type: "term",
+          term: "beta neutrality constraints",
+          cn: "贝塔中性约束",
+          first_turn: "t-1",
+          first_time: "20:48",
+          l1: "要求组合整体对大盘涨跌的敏感度（Beta）接近 0——大盘暴涨暴跌时，组合收益尽量不受大盘方向左右。",
+          l2_mechanism: "通过同时持有相近 Beta 暴露的多头与空头（或做空股指期货对冲），把收益来源剥离成「多头跑赢空头的相对超额收益（Alpha）」。",
+          l2_context: "多策略平台最基础的一条护栏：平台花高薪请 PM 不是为了让他顺风蹭大盘 Beta，因为买指数 ETF 几乎零成本。",
+          l2_analogy: "就像评判两艘赛艇谁划得快，必须把「顺流而下的河水流速（Beta）」扣掉，只比划桨本身的相对速度（Alpha）。"
+        },
+        "idio-variance": {
+          id: "idio-variance",
+          type: "term",
+          term: "idiosyncratic share of variance",
+          cn: "特质方差占比（个股特有风险占比）",
+          first_turn: "t-1",
+          first_time: "20:48",
+          l1: "组合总波动中，由「个股自身基本面/事件」贡献的比例，而不是由大盘、行业或宏观风格因子解释的比例。",
+          l2_mechanism: "在多因子风险模型中，总方差 = 因子方差（市场 + 行业 + 风格）+ 特质方差（Idiosyncratic）。Pod Shop 常要求特质方差占比高于 65%–75%，确保收益真正来自选股 Alpha。",
+          l2_context: "本期核心概念之一：第 1 章用来界定风控目标，第 2 章反转指出——历史统计上看似很高的特质风险，在拥挤平仓潮里可能瞬间坍塌成隐形因子风险。",
+          l2_counter: "失效边界：协方差矩阵永远基于历史数据；一旦全市场同行扎堆同一批「特质股」，历史模型会严重高估你的特质风险占比。"
+        },
+        "sharpe-ratio": {
+          id: "sharpe-ratio",
+          type: "term",
+          term: "Sharpe ratio",
+          cn: "夏普比率",
+          first_turn: "t-2",
+          first_time: "21:22",
+          l1: "衡量「每承受一单位总波动，换来多少超额收益」的核心指标：（组合收益 - 无风险利率）÷ 收益波动率。",
+          l2_mechanism: "夏普比率越高，说明收益曲线越平滑、加杠杆的容错空间越大。这也是为什么 Pod Shop 痴迷高夏普——夏普从 1 提到 2，允许安全叠加的杠杆倍数会大幅上升。",
+          l2_counter: "经典局限：夏普比率把「向上暴涨」和「向下暴跌」同等视为波动惩罚，且对尾部黑天鹅（肥尾风险）极不敏感，高夏普策略有时只是在「压路机前捡硬币」。"
+        },
+        "beta-and-style": {
+          id: "beta-and-style",
+          type: "term",
+          term: "beta and unintentional style tilts",
+          cn: "贝塔与无意间形成的风格偏离",
+          first_turn: "t-2",
+          first_time: "21:22",
+          l1: "经理自以为在做纯个股选择，结果把持仓汇总一看，全堆在高估值成长、小盘或高动量等单一风格因子上。",
+          l2_mechanism: "比如选了 15 只觉得「各自基本面都很强」的软件股，合起来其实是对「十年期美债利率下行」下了一个巨额单边赌注。",
+          l2_context: "嘉宾认为这是基本面经理最常见、也最冤枉的收益漏损来源。"
+        },
+        "factor-exposure": {
+          id: "factor-exposure",
+          type: "term",
+          term: "factor exposures",
+          cn: "因子敞口 / 因子暴露",
+          first_turn: "t-2",
+          first_time: "21:22",
+          l1: "你的投资组合对某一类系统性共同驱动力（如价值、成长、动量、市值、利率敏感度）的倾斜程度。",
+          l2_mechanism: "敞口越大，当该风格风向逆转时，整个组合一起挨打的幅度就越大。风险模型的核心工作就是把每只股票拆解成各个常见因子的载荷。",
+          l2_context: "主持人随后在第 3 轮提出反问：把因子敞口全部对冲干净，会不会误伤长期牛股？"
+        },
+        "clipping-wings": {
+          id: "clipping-wings",
+          type: "vocab",
+          term: "clipping the wings",
+          cn: "剪掉翅膀 / 束缚手脚",
+          l1: "比喻为了防风险把原本极具上行潜力的核心资产提前锁死，限制了它的爆发空间。",
+          l2_context: "传统长线价值/成长派反驳中性对冲的经典论点：历史上最伟大的十倍股往往自带高动量与高估值因子。"
+        },
+        "gross-exposure": {
+          id: "gross-exposure",
+          type: "term",
+          term: "gross exposure",
+          cn: "总敞口（多头市值 + 空头绝对市值）/ 净值",
+          first_turn: "t-4",
+          first_time: "26:15",
+          l1: "衡量策略真实杠杆规模的指标。比如 1 亿净值，做多 2.5 亿 + 做空 2.5 亿，净敞口为 0%，但总敞口高达 500%（5 倍）。",
+          l2_mechanism: "很多人只看净敞口（Net Exposure）以为风险很小，但高总敞口意味着只要多空两边同时反向偏离 2%，账面净值就会瞬间亏掉 10%。",
+          l2_context: "嘉宾用 5 倍总敞口解释为什么 Pod Shop 根本扛不住传统基金经理眼里的「普通风格轮动」。"
+        },
+        "drawdown": {
+          id: "drawdown",
+          type: "term",
+          term: "drawdown",
+          cn: "回撤（从阶段高点到后续低点的跌幅）",
+          first_turn: "t-4",
+          first_time: "26:15",
+          l1: "资产净值从历史峰值跌落到谷底的最大亏损百分比，是机构考核生存红线的核心指标。",
+          l2_mechanism: "亏损 50% 需要上涨 100% 才能回本，这种不对称性决定了回撤控制对长期复利的致命影响。"
+        },
+        "crowding": {
+          id: "crowding",
+          type: "term",
+          term: "crowding",
+          cn: "拥挤交易 / 交易扎堆",
+          first_turn: "t-4",
+          first_time: "26:15",
+          l1: "大量资金（尤其是使用相似模型或研报的机构）不约而同押注在完全相同的多空标的上。",
+          l2_mechanism: "拥挤平时不仅不显山露水，甚至还会互相抬轿子制造「虚假的稳定盈利」；但一旦外部冲击触发去杠杆，所有人同时挤向同一扇窄门，引发剧烈踩踏。",
+          l2_context: "这是第 2 章最核心的洞察：拥挤会悄悄把原本互不相关的个股捆绑成一个「隐形因子」。"
+        },
+        "unwind": {
+          id: "unwind",
+          type: "term",
+          term: "unwind",
+          cn: "集中平仓 / 拆仓去杠杆",
+          first_turn: "t-4",
+          first_time: "26:15",
+          l1: "被迫快速解除既有仓位（卖掉多头、买回空头），常伴随流动性恶化与价格剧烈踩踏。",
+          l2_context: "当一家大型多策略平台触及风控线被迫 unwind 时，会直接把同向持仓的其他基金也拖下水，形成连锁反应。"
+        },
+        "ltcm": {
+          id: "ltcm",
+          type: "entity",
+          term: "Long-Term Capital Management",
+          cn: "长期资本管理公司（LTCM，1998 崩盘）",
+          first_turn: "t-4",
+          first_time: "26:15",
+          l1: "由诺奖经济学家与华尔街顶尖交易员创立的传奇对冲基金，因极高杠杆与全球流动性踩踏，在 1998 年俄罗斯债务危机中几周内濒临破产。",
+          l2_context: "嘉宾援引 LTCM 和 2007 年「量化地震（Quant Quake）」，说明哪怕数学模型再精密，只要全市场仓位高度雷同，危机时历史相关性就会彻底失效。",
+          l2_counter: "延伸阅读：Roger Lowenstein《When Genius Failed（赌金者）》。"
+        },
+        "echo-risk-model": {
+          id: "echo-risk-model",
+          type: "note",
+          term: "circles back to your earlier point",
+          cn: "呼应前文核心金句",
+          jump_turn: "t-2",
+          jump_time: "21:22",
+          l1: "此处直接呼应第 1 章 21:22 的核心命题：「风险模型告诉你你在不知不觉中押了什么注」——拥挤交易正是连传统风险模型都漏掉的隐形赌注。",
+          l2_context: "注意整期播客的递进结构：第 1 章说「用风险模型抓住意外因子敞口」，第 2 章立刻自我升级到「当风险模型本身也有盲区（拥挤）时怎么办」。"
+        },
+        "note-crowding-limit": {
+          id: "note-crowding-limit",
+          type: "note",
+          term: "how narrow the exit door is",
+          cn: "领域延伸 · 流动性错配直觉",
+          l1: "经典的「剧场火灾隐喻」：资产本身好不好是一回事，和你坐在同一个剧场里的杠杆邻居有多少、门有多窄，决定了危机时你能不能活着走出去。",
+          l2_counter: "反方补充：对完全无杠杆、现金流充沛的长期个人投资者而言，机构踩踏造成的流动性错杀，反而往往是罕见的买点——前提是你自己不在那批被迫平仓的人里面。"
+        },
+        "regime-shift": {
+          id: "regime-shift",
+          type: "term",
+          term: "regime shift",
+          cn: "市场范式切换 / 宏观体制剧变",
+          first_turn: "t-7",
+          first_time: "38:05",
+          l1: "支配资产定价的底层宏观规则发生结构性突变（如长期低通胀零利率切换为高通胀高利率），导致过去十年的统计规律突然失灵。",
+          l2_mechanism: "风险模型依赖历史窗口估计相关性（比如股债负相关）；在 Regime Shift 期间，原本互相保护的资产可能突然同跌（例如 2022 年股债双杀）。",
+          l2_context: "第 3 章的核心议题：当历史参数彻底失真时，如何靠仓位设计活下来。"
+        },
+        "tail-risk": {
+          id: "tail-risk",
+          type: "term",
+          term: "tail risk",
+          cn: "尾部风险（极端小概率暴击）",
+          first_turn: "t-7",
+          first_time: "38:05",
+          l1: "收益分布最左侧极端区域的低概率事件——平时几年不遇，一旦发生损失远超正态分布模型的预测。",
+          l2_mechanism: "金融收益率呈现典型的「肥尾（Fat Tails）」特征，按标准差推算「万年一遇」的暴跌，在现实市场往往每 5–10 年就会上演一次。"
+        },
+        "ed-thorp": {
+          id: "ed-thorp",
+          type: "entity",
+          term: "Ed Thorp",
+          cn: "爱德华·索普（量化投资之父）",
+          first_turn: "t-8",
+          first_time: "39:10",
+          l1: "数学教授出身的传奇投资者，先用算牌法打败拉斯维加斯二十一点，随后把凯利公式与期权定价引入华尔街，创立了最早的量化对冲基金之一。",
+          l2_context: "嘉宾提他是因为索普是最早把信息论里的「凯利公式」系统应用到真实资金仓位管理的人，同时也是「分数凯利」的坚定倡导者。"
+        },
+        "kelly-criterion": {
+          id: "kelly-criterion",
+          type: "term",
+          term: "Kelly criterion",
+          cn: "凯利公式（最优下注比例）",
+          first_turn: "t-8",
+          first_time: "39:10",
+          l1: "在已知胜率与赔率时，计算出能使长期几何复利增长率最大化的最优单次下注比例。",
+          l2_mechanism: "关键反直觉点在于「不对称惩罚」：用半凯利（Half-Kelly）下注，长期复利只损失约 25%，但波动率直接砍半；而一旦超配到 2 倍凯利，哪怕胜率占优，长期复利也会归零甚至破产。",
+          l2_context: "嘉宾借凯利曲线的悬崖效应说明：现实中参数一定有误差，所以保守仓位不是胆小，而是数学最优。",
+          l2_counter: "实操边界：凯利假设各期机会独立且已知分布；面对未知的 Regime Shift，实战派往往采用 1/4 凯利再配合硬性单标的上限。"
+        },
+        "dry-powder": {
+          id: "dry-powder",
+          type: "term",
+          term: "dry powder",
+          cn: "干火药 / 预备现金弹药",
+          first_turn: "t-8",
+          first_time: "39:10",
+          l1: "指账上保留的现金或高流动性短债，平时看似拉低满仓收益，但在市场恐慌错杀时让你拥有逆势抄底的主动权。",
+          l2_context: "现金的真正价值不只是无风险利息，而是「在别人被迫平仓时你不必平仓、还能接盘」的隐含看涨期权。"
+        },
+        "convexity": {
+          id: "convexity",
+          type: "term",
+          term: "convexity",
+          cn: "凸性（亏有限、赚无限的不对称结构）",
+          first_turn: "t-8",
+          first_time: "39:10",
+          l1: "指收益曲线向上弯曲的结构特征——看错时损失有底，看对（或极端波动来临）时收益加速放大。",
+          l2_mechanism: "典型例子是买入虚值看跌期权做尾部保护（平时付少量保费，暴跌时赔率呈非线性暴涨），与「负凸性」（平时稳赚小钱、出事一次亏光）正好相反。"
+        },
+        "howard-marks": {
+          id: "howard-marks",
+          type: "entity",
+          term: "Howard Marks",
+          cn: "霍华德·马克斯（橡树资本联合创始人）",
+          first_turn: "t-8",
+          first_time: "39:10",
+          l1: "全球最具影响力的价值与困境债投资大师之一，以深度投资备忘录（Oaktree Memos）闻名，巴菲特曾称他的备忘录是自己收件箱里第一时间点开的邮件。",
+          l2_context: "嘉宾引用他的核心哲学「You can't predict, you can prepare（你无法预测，但你可以做好准备）」。"
+        },
+        "most-important-thing": {
+          id: "most-important-thing",
+          type: "entity",
+          term: "The Most Important Thing",
+          cn: "《投资最重要的事》",
+          first_turn: "t-8",
+          first_time: "39:10",
+          l1: "霍华德·马克斯代表作，系统阐述了「第二层思维」、理解风险、识别周期与防御性投资，是投资入门与进阶的必读经典。",
+          l2_context: "已自动归入左侧索引的「延伸清单」，方便播客听完后集中查看本期提到的书目。"
+        },
+        "echo-risk-model-2": {
+          id: "echo-risk-model-2",
+          type: "note",
+          term: "refusing to let a single blind spot knock you out",
+          cn: "终章呼应 · 全篇母题收束",
+          jump_turn: "t-2",
+          jump_time: "21:22",
+          l1: "全篇第三次收束核心母题：从第 1 章的因子护栏、第 2 章的拥挤踩踏，到第 3 章的半凯利生存术，底层全是同一句话——风控不是为了猜对，而是为了不被盲区踢出局。",
+          l2_context: "点选左侧「金句索引」可以直接串联查看这条母题在 21:22 → 28:40 → 39:10 三处的层层递进。"
+        }
+      },
+
+      /* Recurring Quotes & Motifs for the Stereoscopic Index */
+      quotes: [
+        {
+          id: "q-risk-model",
+          text: "A risk model doesn't tell you what to buy; it tells you what bets you're accidentally making.",
+          zh: "风险模型不会告诉你该买什么，它告诉你的是你在不知不觉中押了什么注。",
+          speaker: "Richard",
+          motif: "核心母题 · 隐形赌注与生存边界",
+          occurrences: [
+            { turnId: "t-2", time: "21:22", label: "首次提出" },
+            { turnId: "t-5", time: "28:40", label: "拥挤交易呼应" },
+            { turnId: "t-8", time: "39:10", label: "仓位生存收束" }
+          ]
+        },
+        {
+          id: "q-liquidity",
+          text: "Liquidity is a coward — it disappears the exact morning everybody needs it at once.",
+          zh: "流动性是个胆小鬼——在所有人同时最需要它的那个早晨，它会准时消失。",
+          speaker: "Richard",
+          motif: "流动性与拥挤踩踏",
+          occurrences: [
+            { turnId: "t-6", time: "29:12", label: "原声金句" },
+            { turnId: "t-4", time: "26:15", label: "LTCM 铺垫" }
+          ]
+        }
+      ],
+
+      /* Mentioned Books / Cases / People for the Extensions Tab */
+      extensions: [
+        { annId: "ltcm", kind: "历史案例", title: "LTCM 1998 & 2007 Quant Quake", turnId: "t-4", time: "26:15", summary: "高杠杆 + 仓位雷同导致历史协方差失效的教科书级崩盘样本。" },
+        { annId: "ed-thorp", kind: "关键人物", title: "Ed Thorp（爱德华·索普）", turnId: "t-8", time: "39:10", summary: "量化投资先驱，把凯利公式引入真实资金仓位管理的代表人物。" },
+        { annId: "howard-marks", kind: "关键人物", title: "Howard Marks（霍华德·马克斯）", turnId: "t-8", time: "39:10", summary: "橡树资本联合创始人，强调周期、风险认知与「无法预测但可以准备」。" },
+        { annId: "most-important-thing", kind: "提及书目", title: "The Most Important Thing《投资最重要的事》", turnId: "t-8", time: "39:10", summary: "系统讲解第二层思维、风险本质与防御性投资的经典著作。" }
+      ]
+    };
+
+    /* =====================================================================
+       State & Local Persistence
+       ===================================================================== */
+    const STORAGE_KEY = "kenbook_reader_demo_v1";
+    const defaultState = {
+      theme: "paper",
+      font: "serif",
+      size: "md",
+      pure: false,
+      allZh: false,
+      layers: { term: true, vocab: true, entity: true, note: true },
+      mastered: [], // array of annotation ids
+      starred: []   // array of quote or annotation ids
+    };
+
+    function loadState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return structuredClone(defaultState);
+        const parsed = JSON.parse(raw);
+        return {
+          ...structuredClone(defaultState),
+          ...parsed,
+          layers: { ...defaultState.layers, ...(parsed.layers || {}) }
+        };
+      } catch {
+        return structuredClone(defaultState);
+      }
+    }
+
+    let state = loadState();
+    const openZhTurns = new Set();
+    function saveState() {
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch {}
+      updateBadges();
+    }
+
+    /* =====================================================================
+       Rendering the Reading Canvas from Structured Data
+       ===================================================================== */
+    function escapeHtml(str) {
+      return str.replace(/[&<>"']/g, m => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m]));
+    }
+
+    // Track first appearance of each annotation for automatic back-reference hints
+    const seenAnnInRender = new Set();
+
+    function parseRichText(raw, turnId) {
+      // First replace quotes {{quote:id|text}}
+      let out = raw.replace(/\{\{quote:([^|]+)\|([^}]+)\}\}/g, (_, qid, text) => {
+        return `<span class="quote-mark" data-quote-id="${qid}" title="核心金句 · 点击查看呼应脉络">${escapeHtml(text)}</span>`;
+      });
+      // Then replace annotations {{ann:id|text}}
+      out = out.replace(/\{\{ann:([^|]+)\|([^}]+)\}\}/g, (_, aid, text) => {
+        const ann = EBOOK_DATA.annotations[aid];
+        if (!ann) return escapeHtml(text);
+        const isRepeat = seenAnnInRender.has(aid);
+        seenAnnInRender.add(aid);
+        const masteredCls = state.mastered.includes(aid) ? " mastered" : "";
+        return `<span class="ann${masteredCls}" data-ann-id="${aid}" data-type="${ann.type}" data-repeat="${isRepeat ? "1" : "0"}" data-turn="${turnId}" tabindex="0">${escapeHtml(text)}</span>`;
+      });
+      return out;
+    }
+
+    function renderDocument() {
+      seenAnnInRender.clear();
+      const shell = document.getElementById("readingShell");
+      const d = EBOOK_DATA;
+
+      const briefingHtml = `
+        <div class="briefing" id="briefingBox">
+          <button class="briefing-toggle" id="briefingBtn">
+            <span>30 秒开篇导览 · 本期核心脉络</span>
+            <svg class="chevron" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 9l6 6 6-6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+          <div class="briefing-body">
+            <ul>${d.briefing.map(b => `<li>${escapeHtml(b)}</li>`).join("")}</ul>
+          </div>
+        </div>
+      `;
+
+      const chaptersHtml = d.chapters.map(ch => {
+        const turnsHtml = ch.turns.map(t => {
+          const ytLink = `${d.source.video_url}&t=${t.seconds}s`;
+          const parasHtml = t.paragraphs.map(p => `<p>${parseRichText(p, t.id)}</p>`).join("");
+          const zhHtml = t.translation_zh.map((p, i) => `<p>${i === 0 ? '<span class="zh-tag">译</span>' : ""}${escapeHtml(p)}</p>`).join("");
+          return `
+            <article class="turn" id="${t.id}" data-role="${t.role}" data-chapter="${ch.id}">
+              <div class="turn-meta">
+                <div class="turn-who">
+                  <span class="speaker-name">${escapeHtml(t.speaker)}</span>
+                  <a class="timestamp-link" href="${ytLink}" target="_blank" rel="noopener" title="在 YouTube 从 ${t.timestamp} 处播放原声">
+                    <span>▶</span><span>${t.timestamp}</span>
+                  </a>
+                </div>
+                <div class="turn-actions">
+                  <button class="turn-btn" data-toggle-zh="${t.id}" title="展开或收起本段完整译文">译文</button>
+                </div>
+              </div>
+              <div class="turn-prose">${parasHtml}</div>
+              <div class="turn-zh" aria-hidden="true">
+                <div class="turn-zh-inner">
+                  <div class="turn-zh-box">${zhHtml}</div>
+                </div>
+              </div>
+            </article>
+          `;
+        }).join("");
+
+        return `
+          <section class="chapter" id="${ch.id}">
+            <header class="chapter-head">
+              <div class="chapter-kicker">
+                <span>PART ${ch.number}</span>
+                <span>·</span>
+                <span>${ch.timestamp}</span>
+              </div>
+              <h2>${escapeHtml(ch.title)}</h2>
+              <p class="chapter-gist">${escapeHtml(ch.gist_zh)}</p>
+            </header>
+            ${turnsHtml}
+          </section>
+        `;
+      }).join("");
+
+      shell.innerHTML = `
+        <header class="masthead">
+          <div class="masthead-kicker">
+            <span>YOUTUBE TRANSCRIPT · PERSONALIZED EBOOK</span>
+            <span class="pill">${escapeHtml(d.reader_profile)}</span>
+          </div>
+          <h1>${escapeHtml(d.title)}</h1>
+          <p class="masthead-sub">${escapeHtml(d.subtitle_zh)}</p>
+          <div class="masthead-meta">
+            <span>${escapeHtml(d.source.channel)}</span>
+            <span>·</span>
+            <span>${escapeHtml(d.source.host)} &amp; ${escapeHtml(d.source.guest)}</span>
+            <span>·</span>
+            <span>原视频 ${d.source.duration} / 精读 ${d.source.reading_time}</span>
+            <span>·</span>
+            <a href="${d.source.video_url}" target="_blank" rel="noopener">查看原视频 ↗</a>
+          </div>
+          ${briefingHtml}
+        </header>
+        ${chaptersHtml}
+        <footer class="colophon">
+          <div>原文 100% 忠于播客原声 · 所有术语解释、典故、批注与译文均为按需浮现层</div>
+          <div style="margin-top: 4px; color: var(--ink-faint);">悬停词句快扫 · 点击词句右侧深读 · 按 I 打开立体索引 · 按 T 切换全篇译文</div>
+        </footer>
+      `;
+
+      // Briefing toggle
+      document.getElementById("briefingBtn").addEventListener("click", () => {
+        document.getElementById("briefingBox").classList.toggle("open");
+      });
+
+      // Per-turn translation toggles
+      shell.querySelectorAll("[data-toggle-zh]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          const tid = btn.dataset.toggleZh;
+          if (openZhTurns.has(tid)) openZhTurns.delete(tid);
+          else openZhTurns.add(tid);
+          syncTurnZh(tid);
+        });
+      });
+
+      // Quote mark click -> open Quotes index tab
+      shell.querySelectorAll(".quote-mark").forEach(el => {
+        el.addEventListener("click", () => {
+          if (state.pure) return;
+          openLeftDrawer("quotes");
+        });
+      });
+
+      bindAnnotationEvents();
+      applyAllStateToDOM();
+    }
+
+    /* =====================================================================
+       L1 Hover Popover & L2 Right Deep-Dive Drawer
+       ===================================================================== */
+    const l1 = document.getElementById("l1Popover");
+    let hoverTimer = null;
+    let hideTimer = null;
+    let activeAnnEl = null;
+
+    const TYPE_LABELS = {
+      term: "投资术语",
+      vocab: "语境表达",
+      entity: "人物典故",
+      note: "批注与呼应"
+    };
+
+    function bindAnnotationEvents() {
+      document.querySelectorAll(".ann").forEach(el => {
+        el.addEventListener("mouseenter", () => {
+          clearTimeout(hideTimer);
+          hoverTimer = setTimeout(() => showL1(el), 95);
+        });
+        el.addEventListener("mouseleave", () => {
+          clearTimeout(hoverTimer);
+          scheduleHideL1();
+        });
+        el.addEventListener("click", e => {
+          e.stopPropagation();
+          clearTimeout(hoverTimer);
+          hideL1Immediate();
+          openL2(el.dataset.annId);
+        });
+        el.addEventListener("keydown", e => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            openL2(el.dataset.annId);
+          }
+        });
+      });
+    }
+
+    l1.addEventListener("mouseenter", () => clearTimeout(hideTimer));
+    l1.addEventListener("mouseleave", () => scheduleHideL1());
+
+    function scheduleHideL1() {
+      clearTimeout(hideTimer);
+      hideTimer = setTimeout(hideL1Immediate, 160);
+    }
+
+    function hideL1Immediate() {
+      l1.classList.remove("visible");
+      if (activeAnnEl) {
+        activeAnnEl.classList.remove("active");
+        activeAnnEl = null;
+      }
+    }
+
+    function showL1(el) {
+      const aid = el.dataset.annId;
+      const ann = EBOOK_DATA.annotations[aid];
+      if (!ann || state.pure || state.mastered.includes(aid)) return;
+
+      if (activeAnnEl) activeAnnEl.classList.remove("active");
+      activeAnnEl = el;
+      el.classList.add("active");
+
+      const isRepeat = el.dataset.repeat === "1" && ann.first_turn;
+      const hasJump = Boolean(ann.jump_turn);
+      const hasDeep = Boolean(ann.l2_mechanism || ann.l2_context || ann.l2_analogy || ann.l2_counter);
+
+      let backrefHtml = "";
+      if (isRepeat) {
+        backrefHtml = `<div class="l1-backref">↻ 首次定义于 <button data-l1-jump="${ann.first_turn}">${ann.first_time} ↗</button></div>`;
+      } else if (hasJump) {
+        backrefHtml = `<div class="l1-backref">↩ 呼应前文 <button data-l1-jump="${ann.jump_turn}">${ann.jump_time} ↗</button></div>`;
+      }
+
+      const masterBtnHtml = (ann.type === "term" || ann.type === "vocab")
+        ? `<button class="l1-master-btn" data-l1-master="${aid}">✓ 已掌握</button>`
+        : "";
+
+      l1.innerHTML = `
+        <div class="l1-head">
+          <span class="l1-title">${escapeHtml(ann.term)}</span>
+          <span class="l1-badge ${ann.type}">${TYPE_LABELS[ann.type]}</span>
+        </div>
+        ${backrefHtml}
+        <p class="l1-body">${escapeHtml(ann.l1)}</p>
+        <div class="l1-foot">
+          ${hasDeep ? `<button class="l1-link" data-l1-deep="${aid}">点击展开深读 →</button>` : `<span></span>`}
+          ${masterBtnHtml}
+        </div>
+      `;
+
+      // Bind popover buttons
+      const jumpBtn = l1.querySelector("[data-l1-jump]");
+      if (jumpBtn) {
+        jumpBtn.addEventListener("click", () => {
+          hideL1Immediate();
+          jumpToTurn(jumpBtn.dataset.l1Jump);
+        });
+      }
+      const deepBtn = l1.querySelector("[data-l1-deep]");
+      if (deepBtn) {
+        deepBtn.addEventListener("click", () => {
+          hideL1Immediate();
+          openL2(deepBtn.dataset.l1Deep);
+        });
+      }
+      const masterBtn = l1.querySelector("[data-l1-master]");
+      if (masterBtn) {
+        masterBtn.addEventListener("click", () => {
+          hideL1Immediate();
+          toggleMastered(masterBtn.dataset.l1Master);
+        });
+      }
+
+      // Smart positioning (never clips off viewport)
+      l1.style.visibility = "hidden";
+      l1.classList.add("visible");
+      const rect = el.getBoundingClientRect();
+      const popRect = l1.getBoundingClientRect();
+      const pad = 12;
+
+      let left = rect.left + rect.width / 2 - popRect.width / 2;
+      left = Math.max(pad, Math.min(left, window.innerWidth - popRect.width - pad));
+
+      let top = rect.bottom + 9;
+      if (top + popRect.height > window.innerHeight - pad) {
+        top = rect.top - popRect.height - 9;
+      }
+      top = Math.max(54, top);
+
+      l1.style.left = `${left}px`;
+      l1.style.top = `${top}px`;
+      l1.style.visibility = "visible";
+    }
+
+    function openL2(aid) {
+      const ann = EBOOK_DATA.annotations[aid];
+      if (!ann) return;
+
+      const isMastered = state.mastered.includes(aid);
+      const isStarred = state.starred.includes("ann:" + aid);
+
+      // Find all turns mentioning this annotation
+      const mentions = [];
+      EBOOK_DATA.chapters.forEach(ch => {
+        ch.turns.forEach(t => {
+          const joined = t.paragraphs.join(" ");
+          if (joined.includes(`{{ann:${aid}|`)) {
+            mentions.push({ turnId: t.id, time: t.timestamp, speaker: t.speaker.split(" · ")[0] });
+          }
+        });
+      });
+
+      const titleEl = document.getElementById("rightDrawerTitle");
+      const bodyEl = document.getElementById("rightDrawerBody");
+      titleEl.textContent = "深读卡片";
+
+      bodyEl.innerHTML = `
+        <div class="l2-section">
+          <span class="l1-badge ${ann.type}">${TYPE_LABELS[ann.type]}</span>
+          <h3 class="l2-term-title">${escapeHtml(ann.term)}</h3>
+          <div class="l2-cn-sub">${escapeHtml(ann.cn)}</div>
+          <p class="l2-text">${escapeHtml(ann.l1)}</p>
+          <div class="l2-actions">
+            ${(ann.type === "term" || ann.type === "vocab") ? `
+              <button class="btn-subtle ${isMastered ? "active" : ""}" id="l2MasterBtn">
+                ${isMastered ? "✓ 已掌握（点此恢复）" : "✓ 标记已掌握"}
+              </button>
+            ` : ""}
+            <button class="btn-subtle ${isStarred ? "active" : ""}" id="l2StarBtn">
+              ${isStarred ? "★ 已收藏" : "☆ 收藏卡片"}
+            </button>
+          </div>
+        </div>
+
+        ${ann.l2_mechanism ? `
+          <div class="l2-section">
+            <div class="l2-kicker">底层机制与直觉</div>
+            <p class="l2-text">${escapeHtml(ann.l2_mechanism)}</p>
+          </div>
+        ` : ""}
+
+        ${ann.l2_context ? `
+          <div class="l2-section">
+            <div class="l2-kicker">在本文语境中的作用</div>
+            <p class="l2-text">${escapeHtml(ann.l2_context)}</p>
+          </div>
+        ` : ""}
+
+        ${ann.l2_analogy ? `
+          <div class="l2-section">
+            <div class="l2-kicker">直观类比</div>
+            <p class="l2-text">${escapeHtml(ann.l2_analogy)}</p>
+          </div>
+        ` : ""}
+
+        ${ann.l2_counter ? `
+          <div class="l2-section">
+            <div class="l2-kicker">领域延伸 / 边界与反方视角</div>
+            <div class="l2-callout">${escapeHtml(ann.l2_counter)}</div>
+          </div>
+        ` : ""}
+
+        ${ann.jump_turn ? `
+          <div class="l2-section">
+            <div class="l2-kicker">跨段呼应锚点</div>
+            <div class="echo-chips">
+              <button class="echo-chip" data-jump="${ann.jump_turn}">跳转至前文 ${ann.jump_time} ↗</button>
+            </div>
+          </div>
+        ` : ""}
+
+        ${mentions.length ? `
+          <div class="l2-section">
+            <div class="l2-kicker">本期出现位置（${mentions.length} 处）</div>
+            <div class="echo-chips">
+              ${mentions.map(m => `<button class="echo-chip" data-jump="${m.turnId}">${m.time} · ${escapeHtml(m.speaker)}</button>`).join("")}
+            </div>
+          </div>
+        ` : ""}
+      `;
+
+      bodyEl.querySelectorAll("[data-jump]").forEach(btn => {
+        btn.addEventListener("click", () => jumpToTurn(btn.dataset.jump));
+      });
+
+      const mBtn = document.getElementById("l2MasterBtn");
+      if (mBtn) {
+        mBtn.addEventListener("click", () => {
+          toggleMastered(aid);
+          openL2(aid);
+        });
+      }
+      const sBtn = document.getElementById("l2StarBtn");
+      if (sBtn) {
+        sBtn.addEventListener("click", () => {
+          toggleStar("ann:" + aid);
+          openL2(aid);
+        });
+      }
+
+      openRightDrawer();
+    }
+
+    /* =====================================================================
+       Left Stereoscopic Index Drawer (Outline / Quotes / Terms / Extensions)
+       ===================================================================== */
+    let currentIndexTab = "outline";
+
+    function renderLeftIndex(tab = currentIndexTab) {
+      currentIndexTab = tab;
+      document.querySelectorAll(".index-tab").forEach(t => {
+        t.classList.toggle("active", t.dataset.tab === tab);
+      });
+
+      const body = document.getElementById("leftDrawerBody");
+
+      if (tab === "outline") {
+        body.innerHTML = EBOOK_DATA.chapters.map(ch => `
+          <div class="idx-card" data-jump-ch="${ch.id}">
+            <div class="idx-meta"><span>PART ${ch.number}</span><span>${ch.timestamp}</span></div>
+            <div class="idx-heading">${escapeHtml(ch.title)}</div>
+            <div class="idx-desc">${escapeHtml(ch.gist_zh)}</div>
+          </div>
+        `).join("");
+        body.querySelectorAll("[data-jump-ch]").forEach(c => {
+          c.addEventListener("click", () => {
+            const el = document.getElementById(c.dataset.jumpCh);
+            if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
+            if (window.innerWidth < 1380) closeDrawers();
+          });
+        });
+      } else if (tab === "quotes") {
+        body.innerHTML = EBOOK_DATA.quotes.map(q => {
+          const starred = state.starred.includes("q:" + q.id);
+          return `
+            <div class="idx-card">
+              <div class="idx-meta">
+                <span>${escapeHtml(q.motif)}</span>
+                <button class="turn-btn ${starred ? "active" : ""}" data-star-q="${q.id}">${starred ? "★ 已收藏" : "☆ 收藏"}</button>
+              </div>
+              <div class="quote-idx-text">“${escapeHtml(q.text)}”</div>
+              <div class="idx-desc">${escapeHtml(q.zh)}</div>
+              <div class="echo-chips">
+                ${q.occurrences.map(o => `<button class="echo-chip" data-jump="${o.turnId}">${o.time} · ${escapeHtml(o.label)}</button>`).join("")}
+              </div>
+            </div>
+          `;
+        }).join("");
+
+        body.querySelectorAll("[data-jump]").forEach(btn => {
+          btn.addEventListener("click", e => {
+            e.stopPropagation();
+            jumpToTurn(btn.dataset.jump);
+          });
+        });
+        body.querySelectorAll("[data-star-q]").forEach(btn => {
+          btn.addEventListener("click", e => {
+            e.stopPropagation();
+            toggleStar("q:" + btn.dataset.starQ);
+            renderLeftIndex("quotes");
+          });
+        });
+      } else if (tab === "terms") {
+        const terms = Object.values(EBOOK_DATA.annotations).filter(a => a.type === "term");
+        body.innerHTML = terms.map(a => {
+          const mastered = state.mastered.includes(a.id);
+          return `
+            <div class="idx-card" data-open-l2="${a.id}">
+              <div class="idx-meta">
+                <span>${a.first_time || ""}</span>
+                <span>${mastered ? "✓ 已掌握" : "投资术语"}</span>
+              </div>
+              <div class="idx-heading" style="${mastered ? "opacity: 0.55;" : ""}">${escapeHtml(a.term)}</div>
+              <div class="idx-desc">${escapeHtml(a.cn)} — ${escapeHtml(a.l1)}</div>
+            </div>
+          `;
+        }).join("");
+        body.querySelectorAll("[data-open-l2]").forEach(c => {
+          c.addEventListener("click", () => {
+            const ann = EBOOK_DATA.annotations[c.dataset.openL2];
+            if (ann && ann.first_turn) jumpToTurn(ann.first_turn, false);
+            openL2(c.dataset.openL2);
+          });
+        });
+      } else if (tab === "entities") {
+        body.innerHTML = EBOOK_DATA.extensions.map(ex => `
+          <div class="idx-card" data-ext-ann="${ex.annId}" data-ext-turn="${ex.turnId}">
+            <div class="idx-meta"><span>${escapeHtml(ex.kind)}</span><span>${ex.time}</span></div>
+            <div class="idx-heading">${escapeHtml(ex.title)}</div>
+            <div class="idx-desc">${escapeHtml(ex.summary)}</div>
+          </div>
+        `).join("");
+        body.querySelectorAll("[data-ext-ann]").forEach(c => {
+          c.addEventListener("click", () => {
+            jumpToTurn(c.dataset.extTurn, false);
+            openL2(c.dataset.extAnn);
+          });
+        });
+      }
+    }
+
+    /* =====================================================================
+       Notes & Mastered Vocabulary Panel (Right Drawer)
+       ===================================================================== */
+    function openNotesPanel() {
+      const titleEl = document.getElementById("rightDrawerTitle");
+      const bodyEl = document.getElementById("rightDrawerBody");
+      titleEl.textContent = "我的阅读沉淀";
+
+      const starredQuotes = state.starred
+        .filter(k => k.startsWith("q:"))
+        .map(k => EBOOK_DATA.quotes.find(q => q.id === k.slice(2)))
+        .filter(Boolean);
+
+      const starredAnns = state.starred
+        .filter(k => k.startsWith("ann:"))
+        .map(k => EBOOK_DATA.annotations[k.slice(4)])
+        .filter(Boolean);
+
+      const masteredAnns = state.mastered
+        .map(id => EBOOK_DATA.annotations[id])
+        .filter(Boolean);
+
+      bodyEl.innerHTML = `
+        <div class="l2-section">
+          <div class="l2-kicker">已收藏金句与卡片（${starredQuotes.length + starredAnns.length}）</div>
+          ${(starredQuotes.length + starredAnns.length) === 0
+            ? `<p class="l2-text" style="color: var(--ink-muted);">还没有收藏内容。点击任意专业词深读卡或左侧「金句」即可收藏。</p>`
+            : `
+              ${starredQuotes.map(q => `
+                <div class="idx-card" style="cursor: default; border-color: var(--border-hairline);">
+                  <div class="quote-idx-text">“${escapeHtml(q.text)}”</div>
+                  <div class="idx-desc">${escapeHtml(q.zh)}</div>
+                </div>
+              `).join("")}
+              ${starredAnns.map(a => `
+                <div class="idx-card" data-open-l2="${a.id}" style="border-color: var(--border-hairline);">
+                  <div class="idx-heading">${escapeHtml(a.term)}</div>
+                  <div class="idx-desc">${escapeHtml(a.l1)}</div>
+                </div>
+              `).join("")}
+            `}
+        </div>
+
+        <div class="l2-section">
+          <div class="l2-kicker">已掌握词汇 · 本文已自动隐去划线（${masteredAnns.length}）</div>
+          ${masteredAnns.length === 0
+            ? `<p class="l2-text" style="color: var(--ink-muted);">在悬停卡上点「✓ 已掌握」，该词后续将自动静音，并沉淀为你的个人认知词表。</p>`
+            : `<div class="echo-chips">
+                ${masteredAnns.map(a => `<button class="echo-chip" data-unmaster="${a.id}" title="点击恢复标注">${escapeHtml(a.term)} &times;</button>`).join("")}
+              </div>`
+          }
+        </div>
+
+        <div class="l2-section">
+          <button class="btn-subtle" id="btnExportMd" style="width: 100%;">复制 Markdown 阅读笔记</button>
+        </div>
+      `;
+
+      bodyEl.querySelectorAll("[data-open-l2]").forEach(el => {
+        el.addEventListener("click", () => openL2(el.dataset.openL2));
+      });
+      bodyEl.querySelectorAll("[data-unmaster]").forEach(el => {
+        el.addEventListener("click", () => {
+          toggleMastered(el.dataset.unmaster);
+          openNotesPanel();
+        });
+      });
+      document.getElementById("btnExportMd").addEventListener("click", exportMarkdownNotes);
+
+      openRightDrawer();
+    }
+
+    function exportMarkdownNotes() {
+      const lines = [`# ${EBOOK_DATA.title}`, ""];
+      const sq = state.starred.filter(k => k.startsWith("q:")).map(k => EBOOK_DATA.quotes.find(q => q.id === k.slice(2))).filter(Boolean);
+      const sa = state.starred.filter(k => k.startsWith("ann:")).map(k => EBOOK_DATA.annotations[k.slice(4)]).filter(Boolean);
+      const ma = state.mastered.map(id => EBOOK_DATA.annotations[id]).filter(Boolean);
+
+      if (sq.length) {
+        lines.push("## 收藏金句", "");
+        sq.forEach(q => lines.push(`> ${q.text}\n>\n> ${q.zh}`, ""));
+      }
+      if (sa.length) {
+        lines.push("## 收藏术语与批注", "");
+        sa.forEach(a => lines.push(`- **${a.term}**（${a.cn}）：${a.l1}`));
+        lines.push("");
+      }
+      if (ma.length) {
+        lines.push("## 已掌握词汇（反馈给个人认知画像）", "");
+        lines.push(ma.map(a => `\`${a.term}\``).join(" · "), "");
+      }
+      if (lines.length <= 2) {
+        lines.push("（暂无收藏或已掌握记录）");
+      }
+
+      navigator.clipboard?.writeText(lines.join("\n"))
+        .then(() => showToast("已复制 Markdown 笔记到剪贴板"))
+        .catch(() => showToast("已生成笔记（当前环境不支持剪贴板）"));
+    }
+
+    /* =====================================================================
+       Actions, State Sync & Navigation Helpers
+       ===================================================================== */
+    function toggleMastered(aid) {
+      const idx = state.mastered.indexOf(aid);
+      if (idx === -1) {
+        state.mastered.push(aid);
+        showToast(`已掌握「${EBOOK_DATA.annotations[aid]?.term}」· 划线已静音`);
+      } else {
+        state.mastered.splice(idx, 1);
+        showToast(`已恢复标注「${EBOOK_DATA.annotations[aid]?.term}」`);
+      }
+      saveState();
+      document.querySelectorAll(`.ann[data-ann-id="${aid}"]`).forEach(el => {
+        el.classList.toggle("mastered", state.mastered.includes(aid));
+      });
+      if (document.getElementById("leftDrawer").classList.contains("open") && currentIndexTab === "terms") {
+        renderLeftIndex("terms");
+      }
+    }
+
+    function toggleStar(key) {
+      const idx = state.starred.indexOf(key);
+      if (idx === -1) {
+        state.starred.push(key);
+        showToast("已收藏到我的阅读笔记");
+      } else {
+        state.starred.splice(idx, 1);
+        showToast("已取消收藏");
+      }
+      saveState();
+    }
+
+    function jumpToTurn(turnId, closeOnMobile = true) {
+      const el = document.getElementById(turnId);
+      if (!el) return;
+      if (closeOnMobile && window.innerWidth < 1380) closeDrawers();
+      el.scrollIntoView({ behavior: "smooth", block: "center" });
+      el.classList.remove("flash");
+      void el.offsetWidth;
+      el.classList.add("flash");
+    }
+
+    function openLeftDrawer(tab) {
+      if (tab) renderLeftIndex(tab);
+      else renderLeftIndex(currentIndexTab);
+      if (window.innerWidth < 1380) document.getElementById("rightDrawer").classList.remove("open");
+      document.getElementById("leftDrawer").classList.add("open");
+      document.getElementById("btnIndex").classList.add("active");
+      updateScrim();
+    }
+
+    function openRightDrawer() {
+      if (window.innerWidth < 1380) {
+        document.getElementById("leftDrawer").classList.remove("open");
+        document.getElementById("btnIndex").classList.remove("active");
+      }
+      document.getElementById("rightDrawer").classList.add("open");
+      updateScrim();
+    }
+
+    function closeDrawers() {
+      document.getElementById("leftDrawer").classList.remove("open");
+      document.getElementById("rightDrawer").classList.remove("open");
+      document.getElementById("btnIndex").classList.remove("active");
+      document.getElementById("aaPopover").classList.remove("open");
+      document.getElementById("btnAa").classList.remove("active");
+      updateScrim();
+    }
+
+    function updateScrim() {
+      const anyOpen =
+        document.getElementById("leftDrawer").classList.contains("open") ||
+        document.getElementById("rightDrawer").classList.contains("open");
+      document.getElementById("scrim").classList.toggle("visible", anyOpen);
+    }
+
+    function syncTurnZh(tid) {
+      const turnEl = document.getElementById(tid);
+      if (!turnEl) return;
+      const opened = openZhTurns.has(tid);
+      turnEl.classList.toggle("show-zh", opened);
+      const btn = turnEl.querySelector("[data-toggle-zh]");
+      if (btn) {
+        btn.classList.toggle("active", opened);
+        btn.textContent = opened ? "收起" : "译文";
+      }
+    }
+
+    function applyAllStateToDOM() {
+      const html = document.documentElement;
+      html.dataset.theme = state.theme;
+      html.dataset.font = state.font;
+      html.dataset.size = state.size;
+
+      document.body.classList.toggle("pure-mode", state.pure);
+      ["term", "vocab", "entity", "note"].forEach(l => {
+        document.body.classList.toggle(`hide-${l}`, !state.layers[l]);
+        const btn = document.querySelector(`.layer-toggle[data-layer="${l}"]`);
+        if (btn) {
+          btn.classList.toggle("on", !state.pure && state.layers[l]);
+          btn.style.opacity = state.pure ? "0.38" : "1";
+        }
+      });
+
+      document.getElementById("btnPure").classList.toggle("pure-active", state.pure);
+      document.getElementById("btnAllZh").classList.toggle("on", state.allZh);
+
+      // Sync individual & global translations without clobbering user's per-turn opens
+      document.querySelectorAll(".turn").forEach(turnEl => syncTurnZh(turnEl.id));
+
+      // Sync Aa popover active buttons
+      document.querySelectorAll("[data-set-theme]").forEach(b => b.classList.toggle("active", b.dataset.setTheme === state.theme));
+      document.querySelectorAll("[data-set-font]").forEach(b => b.classList.toggle("active", b.dataset.setFont === state.font));
+      document.querySelectorAll("[data-set-size]").forEach(b => b.classList.toggle("active", b.dataset.setSize === state.size));
+
+      updateBadges();
+    }
+
+    function updateBadges() {
+      const count = state.starred.length + state.mastered.length;
+      document.getElementById("notesBadge").textContent = count;
+    }
+
+    let toastTimer = null;
+    function showToast(msg) {
+      const t = document.getElementById("toast");
+      t.textContent = msg;
+      t.classList.add("show");
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => t.classList.remove("show"), 2000);
+    }
+
+    /* =====================================================================
+       Global Controls & Scroll Immersion
+       ===================================================================== */
+    document.getElementById("btnIndex").addEventListener("click", () => {
+      const open = document.getElementById("leftDrawer").classList.contains("open");
+      if (open) closeDrawers();
+      else openLeftDrawer();
+    });
+    document.getElementById("closeLeft").addEventListener("click", () => {
+      document.getElementById("leftDrawer").classList.remove("open");
+      document.getElementById("btnIndex").classList.remove("active");
+      updateScrim();
+    });
+    document.getElementById("closeRight").addEventListener("click", () => {
+      document.getElementById("rightDrawer").classList.remove("open");
+      updateScrim();
+    });
+    document.getElementById("scrim").addEventListener("click", closeDrawers);
+
+    document.querySelectorAll(".index-tab").forEach(btn => {
+      btn.addEventListener("click", () => renderLeftIndex(btn.dataset.tab));
+    });
+
+    // Layer toggles
+    document.getElementById("btnPure").addEventListener("click", () => {
+      state.pure = !state.pure;
+      hideL1Immediate();
+      saveState();
+      applyAllStateToDOM();
+      showToast(state.pure ? "已进入纯净原文模式" : "已恢复阅读辅助层");
+    });
+
+    document.querySelectorAll(".layer-toggle[data-layer]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const l = btn.dataset.layer;
+        if (state.pure) state.pure = false;
+        state.layers[l] = !state.layers[l];
+        hideL1Immediate();
+        saveState();
+        applyAllStateToDOM();
+      });
+    });
+
+    document.getElementById("btnAllZh").addEventListener("click", () => {
+      state.allZh = !state.allZh;
+      openZhTurns.clear();
+      if (state.allZh) {
+        document.querySelectorAll(".turn").forEach(el => openZhTurns.add(el.id));
+      }
+      saveState();
+      applyAllStateToDOM();
+      showToast(state.allZh ? "已展开全篇中文译文" : "已隐藏全篇中文译文");
+    });
+
+    // Notes button
+    document.getElementById("btnNotes").addEventListener("click", openNotesPanel);
+
+    // Aa Popover
+    const aaPop = document.getElementById("aaPopover");
+    const btnAa = document.getElementById("btnAa");
+    btnAa.addEventListener("click", e => {
+      e.stopPropagation();
+      const open = aaPop.classList.toggle("open");
+      btnAa.classList.toggle("active", open);
+    });
+    aaPop.addEventListener("click", e => e.stopPropagation());
+    document.addEventListener("click", () => {
+      aaPop.classList.remove("open");
+      btnAa.classList.remove("active");
+    });
+
+    document.querySelectorAll("[data-set-theme]").forEach(b => {
+      b.addEventListener("click", () => { state.theme = b.dataset.setTheme; saveState(); applyAllStateToDOM(); });
+    });
+    document.querySelectorAll("[data-set-font]").forEach(b => {
+      b.addEventListener("click", () => { state.font = b.dataset.setFont; saveState(); applyAllStateToDOM(); });
+    });
+    document.querySelectorAll("[data-set-size]").forEach(b => {
+      b.addEventListener("click", () => { state.size = b.dataset.setSize; saveState(); applyAllStateToDOM(); });
+    });
+
+    // Keyboard Shortcuts
+    document.addEventListener("keydown", e => {
+      if (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA" || e.metaKey || e.ctrlKey || e.altKey) return;
+      const k = e.key.toLowerCase();
+      if (k === "escape") { closeDrawers(); hideL1Immediate(); }
+      else if (k === "i") { document.getElementById("btnIndex").click(); }
+      else if (k === "t") { document.getElementById("btnAllZh").click(); }
+      else if (k === "p") { document.getElementById("btnPure").click(); }
+    });
+
+    // Scroll Progress + Topbar Auto-Recede (Kindle Immersion)
+    let lastScrollY = 0;
+    const topbar = document.getElementById("topbar");
+    const topbarTitle = document.getElementById("topbarTitle");
+    const progressFill = document.getElementById("progressFill");
+
+    window.addEventListener("scroll", () => {
+      const y = window.scrollY;
+      const docH = document.documentElement.scrollHeight - window.innerHeight;
+      const pct = docH > 0 ? Math.min(100, Math.max(0, (y / docH) * 100)) : 0;
+      progressFill.style.width = `${pct}%`;
+
+      // Show quiet title in topbar once past masthead
+      topbarTitle.classList.toggle("visible", y > 220);
+
+      // Recede topbar when scrolling down into prose, wake on scroll up
+      const drawerOpen =
+        document.getElementById("leftDrawer").classList.contains("open") ||
+        document.getElementById("rightDrawer").classList.contains("open") ||
+        aaPop.classList.contains("open");
+
+      if (!drawerOpen && y > 180 && y > lastScrollY + 6) {
+        topbar.classList.add("receded");
+      } else if (y < lastScrollY - 8 || y < 120) {
+        topbar.classList.remove("receded");
+      }
+      lastScrollY = y;
+    }, { passive: true });
+
+    // Initialize
+    if (state.allZh) {
+      EBOOK_DATA.chapters.forEach(ch => ch.turns.forEach(t => openZhTurns.add(t.id)));
+    }
+    renderDocument();
+  </script>
+</body>
+</html>

@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KenBook · 认知探测卷</title>
+<style>
+  :root { color-scheme: light; --ink: #172431; --muted: #526170; --accent: #204d69; --edge: #d8e0e2;
+    font: 16px/1.68 "PingFang SC", "Microsoft YaHei", system-ui, sans-serif; color: var(--ink); background: #f4f5ef; }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; }
+  button, textarea, input { font: inherit; }
+  button, label { cursor: pointer; }
+  :focus-visible { outline: 2px solid #17618b; outline-offset: 3px; }
+  .shell { width: min(850px, calc(100% - 32px)); margin-inline: auto; }
+  .top { padding-block: 15px; background: #f4f5ef; border-bottom: 1px solid var(--edge); }
+  .top .shell { display: flex; align-items: center; justify-content: space-between; gap: 20px; }
+  .brand { font: 700 23px/1 Georgia, serif; letter-spacing: -.03em; }
+  .progress { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: .82rem; }
+  progress { width: 74px; height: 8px; accent-color: var(--accent); }
+  main { padding-block: 30px 64px; }
+  header { background: #e5eee9; padding: clamp(20px, 5vw, 44px); border-radius: 14px; margin-bottom: 22px; }
+  .round, .kind { color: var(--accent); font-size: .78rem; font-weight: 700; letter-spacing: .07em; }
+  h1 { margin: 7px 0; font-size: clamp(1.75rem, 5vw, 2.8rem); line-height: 1.2; }
+  .scope { margin-block: 9px 0; color: var(--muted); }
+  .strategy { margin-block: 16px 0; max-width: 60ch; }
+  .question, .handoff, .reading { min-width: 0; background: #fff; border: 1px solid var(--edge); border-radius: 13px;
+    margin: 0 0 15px; padding: clamp(17px, 4vw, 28px); scroll-margin-top: 16px; }
+  .reading { color: var(--ink); font-size: 1rem; }
+  .reading summary { font-weight: 700; }
+  .reading .hint { margin-bottom: 0; }
+  .question[aria-invalid="true"] { border-color: #a13c32; }
+  .kind { display: flex; align-items: center; gap: 10px; }
+  .number { display: inline-grid; place-items: center; width: 28px; height: 28px; background: #edf2f4; border-radius: 50%; }
+  h2 { margin: 0; font-size: 1.2rem; }
+  .prompt { margin: 12px 0 15px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .choice { display: flex; align-items: baseline; gap: 11px; padding: 9px 13px; margin: 7px 0; border-radius: 7px; border: 1px solid var(--edge); }
+  .choice:has(input:checked) { border-color: var(--accent); background: #edf5f9; }
+  input[type="radio"] { margin: 0; accent-color: var(--accent); }
+  .direction, .confidence { border: 0; padding: 0; margin: 12px 0; min-width: 0; }
+  .direction legend, .confidence legend { padding: 0; font-size: .89rem; font-weight: 650; }
+  .pills { display: flex; flex-wrap: wrap; gap: 5px 16px; }
+  .pills label { display: inline-flex; align-items: center; gap: 6px; padding-block: 4px; }
+  .confidence { margin-top: 17px; }
+  details { font-size: .9rem; color: var(--muted); }
+  summary { cursor: pointer; }
+  textarea { display: block; width: 100%; margin: 7px 0; min-height: 82px; padding: 8px 10px;
+    color: var(--ink); border: 1px solid #9caeb7; border-radius: 6px; resize: vertical; }
+  .submit { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 14px; margin: 23px 0; }
+  button { min-height: 40px; padding: 7px 15px; border: 1px solid var(--accent); border-radius: 7px;
+    color: #fff; background: var(--accent); font-weight: 650; }
+  button.secondary { background: white; color: var(--accent); }
+  .hint { color: var(--muted); font-size: .88rem; }
+  .error { color: #952f27; }
+  .handoff p { margin-block: 8px; }
+  .handoff textarea { min-height: 92px; font: 12px/1.5 monospace; }
+  @media (max-width: 480px) { .shell { width: calc(100% - 24px); } main { padding-top: 16px; } }
+</style>
+<div class="top"><div class="shell">
+  <span class="brand">KenBook</span>
+  <div class="progress"><span id="progress-text"></span><progress id="progress" aria-label="作答进度"></progress></div>
+</div></div>
+<main class="shell">
+  <header>
+    <div class="round" id="round"></div>
+    <h1 id="title"></h1>
+    <p class="scope" id="scope"></p>
+    <p class="strategy" id="strategy"></p>
+  </header>
+  <noscript><p>请启用 JavaScript 后打开本试卷。</p></noscript>
+  <details id="reading" class="reading" open hidden>
+    <summary>先读这一小段</summary>
+    <p id="reading-text" class="prompt"></p>
+    <p class="hint">读完可以收起，先试着凭记忆作答。</p>
+  </details>
+  <form id="paper-form">
+    <div id="questions"></div>
+    <div class="submit">
+      <button type="submit">交卷，生成答卷</button>
+      <span class="hint" id="form-status" role="status">每题可作答或选择「直接教我」。</span>
+    </div>
+  </form>
+  <section class="handoff" id="handoff" hidden aria-labelledby="handoff-title">
+    <h2 id="handoff-title" tabindex="-1">答卷已生成</h2>
+    <p>把答卷 JSON 发回 KenBook 聊天，即可获得精讲和下一轮建议。</p>
+    <div class="submit">
+      <button id="download" type="button">下载答卷 JSON</button>
+      <button id="copy" type="button" class="secondary">复制答卷</button>
+      <span id="copy-status" class="hint" role="status"></span>
+    </div>
+    <details id="raw"><summary>查看答卷文本</summary><textarea id="payload" aria-label="答卷 JSON" readonly></textarea></details>
+  </section>
+</main>
+<script type="application/json" id="paper-data">__KENBOOK_PAPER_JSON__</script>
+<script>
+  'use strict';
+  const byId = id => document.getElementById(id);
+  const paper = JSON.parse(byId('paper-data').textContent);
+  const storageKey = `kenbook.draft.${paper.paper_id}`;
+  const kinds = {intuition_trap: '单选', flaw_detection: '论证找茬', causal_predict: '因果推演', short_derivation: '短答'};
+  const directions = [['up', '↑ 上升'], ['down', '↓ 下降'], ['same', '— 不变']];
+  const confidence = [['sure', '确信'], ['guess', '蒙的'], ['teach', '直接教我']];
+  const form = byId('paper-form');
+
+  function element(tag, text, className) {
+    const node = document.createElement(tag);
+    if (text !== undefined) node.textContent = text;
+    if (className) node.className = className;
+    return node;
+  }
+  function radios(parent, name, choices, selected, className) {
+    for (const [value, label] of choices) {
+      const control = document.createElement('input');
+      Object.assign(control, {type: 'radio', name, value, checked: String(value) === String(selected)});
+      const wrapper = element('label', undefined, className);
+      wrapper.append(control, element('span', label));
+      parent.append(wrapper);
+    }
+  }
+  function group(parent, title, name, choices, selected, className) {
+    const fieldset = element('fieldset', undefined, className);
+    const controls = element('div', undefined, 'pills');
+    radios(controls, name, choices, selected);
+    fieldset.append(element('legend', title), controls);
+    parent.append(fieldset);
+  }
+  function makeQuestion(question, index, draft) {
+    const section = element('section', undefined, 'question');
+    const heading = element('h2', undefined, 'kind');
+    heading.id = `heading-${index}`;
+    heading.append(element('span', index + 1, 'number'), element('span', kinds[question.type]));
+    section.tabIndex = -1;
+    section.setAttribute('aria-labelledby', heading.id);
+    const area = element('div');
+    const prefix = `q-${index}`;
+    const answer = draft?.answer;
+    if (question.options) {
+      radios(area, `${prefix}-a`, question.options.map((option, i) => [i, option]), answer, 'choice');
+    } else if (question.rows) {
+      question.rows.forEach((row, i) => group(area, row.label, `${prefix}-row-${i}`, directions, answer?.[row.id], 'direction'));
+    } else {
+      const input = document.createElement('textarea');
+      Object.assign(input, {name: `${prefix}-a`, placeholder: '用自己的话写下答案', value: answer ?? ''});
+      input.setAttribute('aria-label', `第 ${index + 1} 题的回答`);
+      area.append(input);
+    }
+    section.append(heading, element('p', question.prompt, 'prompt'), area);
+    group(section, '作答把握', `${prefix}-confidence`, confidence, draft?.confidence ?? 'sure', 'confidence');
+    const details = document.createElement('details');
+    const rebuttal = document.createElement('textarea');
+    Object.assign(rebuttal, {name: `${prefix}-rebuttal`, placeholder: '写下你认为有问题的条件或说法', value: draft?.rebuttal ?? ''});
+    rebuttal.setAttribute('aria-label', `第 ${index + 1} 题的质疑`);
+    details.open = Boolean(rebuttal.value);
+    details.append(element('summary', '质疑题目或观点（可选）'), rebuttal);
+    section.append(details);
+    byId('questions').append(section);
+    return {question, section, area, prefix};
+  }
+  function readDraft() {
+    try {
+      const draft = JSON.parse(localStorage.getItem(storageKey));
+      return new Map((draft?.answers ?? []).map(answer => [answer.id, answer]));
+    } catch { return new Map(); }
+  }
+  function getEntry({question, prefix}, data) {
+    const certainty = data.get(`${prefix}-confidence`);
+    let answer = data.get(`${prefix}-a`);
+    if (question.options && answer !== null) answer = Number(answer);
+    if (question.rows) answer = Object.fromEntries(question.rows.map((row, i) => [row.id, data.get(`${prefix}-row-${i}`)]));
+    return {id: question.id, confidence: certainty, answer, rebuttal: data.get(`${prefix}-rebuttal`).trim()};
+  }
+  function complete(entry) {
+    if (entry.confidence === 'teach') return true;
+    if (entry.answer === null) return false;
+    if (typeof entry.answer === 'object') return Object.values(entry.answer).every(Boolean);
+    return String(entry.answer).trim().length > 0;
+  }
+  function refresh(save = true) {
+    const data = new FormData(form);
+    const entries = cards.map(card => getEntry(card, data));
+    cards.forEach(({area, section}, i) => {
+      area.hidden = entries[i].confidence === 'teach';
+      if (complete(entries[i])) section.removeAttribute('aria-invalid');
+    });
+    const count = entries.filter(complete).length;
+    byId('progress').value = count;
+    byId('progress-text').textContent = `${count} / ${entries.length} 题`;
+    if (save) {
+      try { localStorage.setItem(storageKey, JSON.stringify({answers: entries})); } catch { /* Drafts are optional. */ }
+      byId('handoff').hidden = true;
+      byId('form-status').textContent = '完成后可导出答卷。';
+      byId('form-status').classList.remove('error');
+    }
+    return entries;
+  }
+
+  document.title = `${paper.title} · 第 ${paper.round} 轮 · KenBook`;
+  byId('title').textContent = paper.title;
+  byId('scope').textContent = paper.scope;
+  byId('round').textContent = `第 ${paper.round} 轮 · 认知探测卷`;
+  byId('strategy').textContent = paper.strategy_note;
+  if (paper.reading) {
+    byId('reading-text').textContent = paper.reading;
+    byId('reading').hidden = false;
+  }
+  const draft = readDraft();
+  const cards = paper.questions.map((question, index) => makeQuestion(question, index, draft.get(question.id)));
+  byId('progress').max = cards.length;
+  refresh(false);
+  form.addEventListener('input', () => refresh());
+  form.addEventListener('submit', event => {
+    event.preventDefault();
+    const entries = refresh(false);
+    const incomplete = entries.findIndex(entry => !complete(entry));
+    if (incomplete >= 0) {
+      byId('form-status').textContent = `第 ${incomplete + 1} 题还未完成。`;
+      byId('form-status').classList.add('error');
+      const section = cards[incomplete].section;
+      section.setAttribute('aria-invalid', 'true');
+      section.focus();
+      return;
+    }
+    const answers = entries.map(entry => ({...entry, answer: entry.confidence === 'teach' ? null : entry.answer}));
+    byId('payload').value = JSON.stringify({format: 'kenbook-submission-v1', paper_id: paper.paper_id, answers}, null, 2);
+    byId('copy-status').textContent = '';
+    byId('handoff').hidden = false;
+    byId('handoff-title').focus();
+  });
+  byId('download').addEventListener('click', () => {
+    const url = URL.createObjectURL(new Blob([`${byId('payload').value}\n`], {type: 'application/json'}));
+    const link = document.createElement('a');
+    Object.assign(link, {href: url, download: `${paper.paper_id}-answers.json`});
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  });
+  byId('copy').addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(byId('payload').value);
+      byId('copy-status').textContent = '已复制。';
+    } catch {
+      byId('raw').open = true;
+      byId('payload').focus();
+      byId('payload').select();
+      byId('copy-status').textContent = '已选中答卷文本，请使用快捷键复制。';
+    }
+  });
+</script>
+</html>
