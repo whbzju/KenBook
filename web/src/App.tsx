@@ -6,6 +6,28 @@ import { useReadingStore } from './hooks/useReadingStore';
 import { LibraryView } from './components/LibraryView';
 import { ReaderView } from './components/ReaderView';
 
+function readBookIdFromUrl(): string | null {
+  try {
+    return new URLSearchParams(window.location.search).get('book');
+  } catch {
+    return null;
+  }
+}
+
+function writeBookIdToUrl(id: string | null) {
+  try {
+    const url = new URL(window.location.href);
+    url.searchParams.delete('warmup');
+    if (id) url.searchParams.set('book', id);
+    else url.searchParams.delete('book');
+    if (url.toString() !== window.location.href) {
+      window.history.pushState({ bookId: id }, '', url.pathname + url.search + url.hash);
+    }
+  } catch {
+    // ignore history errors in restricted environments
+  }
+}
+
 export const App: React.FC = () => {
   const { store, updatePrefs, toggleLayer, toggleMastered, toggleStarred, setBookProgress } =
     useReadingStore();
@@ -33,7 +55,12 @@ export const App: React.FC = () => {
     };
   }, [refreshBooks]);
 
-  const [activeBookId, setActiveBookId] = useState<string | null>(null);
+  const [activeBookId, setActiveBookId] = useState<string | null>(readBookIdFromUrl);
+  useEffect(() => {
+    const onPop = () => setActiveBookId(readBookIdFromUrl());
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const toastTimer = useRef<number | null>(null);
 
@@ -49,9 +76,11 @@ export const App: React.FC = () => {
     <>
       {activeBook ? (
         <ReaderView
+          key={activeBook.id}
+          onRefresh={refreshBooks}
           book={activeBook}
           store={store}
-          onBack={() => setActiveBookId(null)}
+          onBack={() => { writeBookIdToUrl(null); setActiveBookId(null); }}
           onUpdatePrefs={updatePrefs}
           onToggleLayer={toggleLayer}
           onToggleMastered={toggleMastered}
@@ -73,6 +102,7 @@ export const App: React.FC = () => {
                 readAt: new Date().toISOString()
               }
             });
+            writeBookIdToUrl(id);
             setActiveBookId(id);
           }}
           onSetTheme={(theme) => updatePrefs({ theme })}

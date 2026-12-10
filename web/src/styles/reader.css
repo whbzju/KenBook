@@ -1322,3 +1322,23 @@ button {
 .yt-frame { position:absolute; right:0; bottom:calc(100% + 8px); width:240px;height:200px;background:#171717;box-shadow:var(--shadow-soft); }
 .audio-dock input[type=range] {width:100%; accent-color:var(--ink-primary);}
 @media(max-width:600px){.audio-dock{flex-wrap:wrap;gap:7px;}.audio-meta{min-width:100px;}.lib-header-actions{flex-wrap:wrap;justify-content:flex-end;}}
+
+/* Listening notes on the title page and in the import preview. */
+.reader-warmup {
+  margin-top: 22px;
+  padding-top: 18px;
+  border-top: 1px solid var(--border-hairline);
+  text-align: left;
+}
+.warmup-content { text-align: left; font-size: 14px; line-height: 1.65; color: var(--ink-primary); overflow-wrap: anywhere; }
+.warmup-context { margin: 0 0 22px; color: var(--ink-secondary); }
+.warmup-source-title { color: var(--ink-muted); font-size: 13px; margin: 12px 0; }
+.warmup-group + .warmup-group { margin-top: 26px; }
+.warmup-group h3 { display: flex; align-items: baseline; gap: 10px; font-size: 16px; border-bottom: 1px solid var(--border-strong); padding-bottom: 6px; }
+.warmup-content small { font-size: 12px; font-weight: normal; color: var(--ink-muted); }
+.warmup-entry { padding: 14px 0; border-bottom: 1px solid var(--border-hairline); }
+.warmup-entry h4 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; font-size: 19px; font-family: var(--font-serif-en); }
+.warmup-entry p, .warmup-entry blockquote { margin: 5px 0; }
+.warmup-entry blockquote { border-left: 2px solid var(--border-strong); padding-left: 12px; font-family: var(--font-serif-en); font-size: 17px; }
+.warmup-translation, .warmup-note { color: var(--ink-secondary); }
+.warmup-note summary { cursor: pointer; font-size: 13px; }

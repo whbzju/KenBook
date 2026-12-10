@@ -1,3 +1,4 @@
+import { ReaderWarmup } from './ListeningWarmup';
 import { YouTubeAudioDock } from './YouTubeAudioDock';
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import {
@@ -20,6 +21,7 @@ import {
 
 interface ReaderViewProps {
   book: EbookItem;
+  onRefresh: () => void;
   store: UserReadingStore;
   onBack: () => void;
   onUpdatePrefs: (patch: Partial<ReaderPrefs>) => void;
@@ -55,6 +57,7 @@ const TYPE_LABEL: Record<AnnType, string> = {
 
 export const ReaderView: React.FC<ReaderViewProps> = ({
   book,
+  onRefresh,
   store,
   onBack,
   onUpdatePrefs,
@@ -71,6 +74,9 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
   const [aaOpen, setAaOpen] = useState(false);
   const [indexOpen, setIndexOpen] = useState(false);
   const [indexTab, setIndexTab] = useState<IndexTab>('outline');
+  const [openOnArrival] = useState(() => new URLSearchParams(window.location.search).get('warmup') === '1' && book.docType === 'transcript');
+  const warmupPanel = useRef<HTMLDivElement>(null);
+  const [warmupOpen, setWarmupOpen] = useState(openOnArrival);
   const [briefingOpen, setBriefingOpen] = useState(false);
   const [flashBlockId, setFlashBlockId] = useState<string | null>(null);
 
@@ -88,18 +94,19 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
   const lastBlock=store.lastBlockByBook[book.id];
   useEffect(()=>{
     if (restored.current || interacted.current) return;
-    const target=lastBlock && document.getElementById(lastBlock);
+    const target=!openOnArrival && lastBlock && document.getElementById(lastBlock);
     if(target) {
       restored.current=true;
       target.scrollIntoView({behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth',block:'center'});
       onShowToast('已回到上次阅读的段落');
     } else window.scrollTo({top:0,behavior:'instant'});
-  },[book.id,lastBlock,onShowToast]);
+  },[book.id,lastBlock,onShowToast,openOnArrival]);
 
   // Scroll progress & chrome auto-recede
   useEffect(() => {
     const blocks=Array.from(document.querySelectorAll<HTMLElement>('.reading-block'));
     const onScroll = () => {
+      if (warmupPanel.current && warmupPanel.current.getBoundingClientRect().bottom > window.innerHeight * 0.42) return;
       interacted.current=true;
       const y = window.scrollY;
       const max = document.documentElement.scrollHeight - window.innerHeight;
@@ -740,12 +747,18 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
                 <span>·</span>
                 <span>{book.readingTime}</span>
                 <span>·</span>
-                <button className="briefing-link" onClick={() => setBriefingOpen(v => !v)}>
+                <button className="briefing-link" aria-expanded={briefingOpen} aria-controls="reader-briefing" onClick={() => setBriefingOpen(v => !v)}>
                   {briefingOpen ? '收起开篇脉络' : '30 秒开篇脉络'}
                 </button>
+                {book.docType === 'transcript' && <>
+                  <span>·</span>
+                  <button className="briefing-link" aria-expanded={warmupOpen} onClick={() => setWarmupOpen(v => !v)}>
+                    {warmupOpen ? '收起听前热身' : '听前热身'}
+                  </button>
+                </>}
               </div>
               {briefingOpen && (
-                <div className="briefing-inline">
+                <div className="briefing-inline" id="reader-briefing">
                   <ul>
                     {book.briefing.map((item, idx) => (
                       <li key={idx}>{item}</li>
@@ -753,6 +766,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
                   </ul>
                 </div>
               )}
+              {warmupOpen && <div ref={warmupPanel}><ReaderWarmup book={book} refresh={onRefresh} listen={seconds => setAudioSeek({seconds})}/></div>}
             </header>
 
             {/* Chapters */}

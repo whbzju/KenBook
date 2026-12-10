@@ -1,5 +1,6 @@
-import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
+import { basename, dirname, join } from 'node:path';
+import type { RawSource } from '../ingest/subtitle-parser.js';
 import { randomUUID } from 'node:crypto';
 import { LIBRARY_BOOKS } from '../../../shared/library.js';
 import { defaultProfile, defaultState } from '../../../shared/reading.js';
@@ -90,24 +91,87 @@ export class JsonStore {
     return update;
   }
 
+  private async currentDir(id: string) {
+    const base = dirname(this.bookPath(id));
+    try {
+      const version = await readJson<string>(join(base, 'current.json'));
+      if (!/^\.publish-[a-zA-Z0-9]{6}$/.test(version)) throw new Error('书籍版本目录无效');
+      return join(base, version);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+      return base;
+    }
+  }
+
+  private async readPublished<T>(id: string, file: string): Promise<T> {
+    const dir = await this.currentDir(id);
+    try {
+      return await readJson<T>(join(dir, file));
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT' || dir === await this.currentDir(id)) throw error;
+      // A concurrent publish retired the version between resolving and opening the file.
+      return this.readPublished(id, file);
+    }
+  }
+
   book(id: string) {
-    return readJson<EbookItem>(this.bookPath(id));
+    return this.readPublished<EbookItem>(id, 'book.json');
+  }
+
+  rawSource(id: string) {
+    return this.readPublished<RawSource>(id, 'raw-source.json');
   }
 
   private bookWrites: Promise<void> = Promise.resolve();
-  private mutateBook(write: () => Promise<void>) {
+  private mutateBook<T>(write: () => Promise<T>) {
     const pending = this.bookWrites.then(write);
-    this.bookWrites = pending.catch(() => {});
+    this.bookWrites = pending.then(() => {}, () => {});
     return pending;
   }
   deleteBook(id: string) {
     return this.mutateBook(() => rm(dirname(this.bookPath(id)), { recursive: true }));
   }
-  replaceBook(book: EbookItem, raw: unknown) {
+  saveWarmup(id: string, warmup: NonNullable<EbookItem['warmup']>) {
     return this.mutateBook(async () => {
-      await this.book(book.id);
-      await atomicWrite(join(dirname(this.bookPath(book.id)), 'raw-source.json'), raw);
-      await atomicWrite(this.bookPath(book.id), book);
+      const book = await this.book(id);
+      await atomicWrite(join(await this.currentDir(id), 'book.json'), { ...book, warmup });
+    });
+  }
+
+  publishBook(book: EbookItem, raw: RawSource, mode: 'create' | 'replace') {
+    return this.mutateBook(async () => {
+      const base = dirname(this.bookPath(book.id));
+      const previous = mode === 'replace' ? await this.currentDir(book.id) : undefined;
+      // Stage a new import outside its final directory. A replacement is staged inside
+      // the existing book so deleting a book cannot be undone by a late recompile.
+      const staging = await mkdtemp(join(previous ? base : dirname(base), '.publish-'));
+      try {
+        await atomicWrite(join(staging, 'raw-source.json'), raw);
+        await atomicWrite(join(staging, 'book.json'), book);
+        if (previous) {
+          await atomicWrite(join(base, 'current.json'), basename(staging));
+        } else {
+          try {
+            await rename(staging, base);
+          } catch (error) {
+            if (!['ENOTEMPTY', 'EEXIST'].includes((error as NodeJS.ErrnoException).code || '')) throw error;
+            // Retrying after a successful rename reuses this job's published result.
+            await this.book(book.id);
+            await rm(staging, { recursive: true, force: true });
+          }
+        }
+      } catch (error) {
+        await rm(staging, { recursive: true, force: true });
+        throw error;
+      }
+      // Old files are unreachable after the commit. Cleanup cannot invalidate the new edition.
+      if (previous === base) {
+        await Promise.allSettled(['book.json', 'raw-source.json'].map(
+          file => rm(join(base, file), { force: true })
+        ));
+      } else if (previous) {
+        await rm(previous, { recursive: true, force: true }).catch(() => {});
+      }
     });
   }
 
@@ -116,7 +180,7 @@ export class JsonStore {
     const { masteredKeys } = await this.readUser('profile');
     const summaries = await Promise.all(
       entries
-        .filter((e) => e.isDirectory())
+        .filter((e) => e.isDirectory() && !e.name.startsWith('.'))
         .map(async (entry) => {
           const {
             id,

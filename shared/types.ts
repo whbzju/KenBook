@@ -70,7 +70,34 @@ export interface Chapter {
   blocks: ReadingBlock[];
 }
 
+export type WarmupCategory = 'stance' | 'idiom' | 'context';
+export type CaptionSource = 'automatic' | 'manual' | 'unknown';
+export interface ListeningEntry {
+  conceptKey?: string;
+  category: WarmupCategory;
+  expression: string;
+  pronunciation: string;
+  nuance: string;
+  sentence: string;
+  translation: string;
+  originalSentence: string;
+  segmentIndex: number;
+  seconds?: number;
+  sentenceStart: boolean;
+  anchorKind?: 'word' | 'cue';
+  correction?: { original: string; reason: string };
+  uncertain?: boolean;
+}
+export interface ListeningWarmup {
+  sourceDigest?: string;
+  captionTrack?: string;
+  context: string[];
+  entries: ListeningEntry[];
+  captionSource: CaptionSource;
+  videoId?: string;
+}
 export interface EbookItem {
+  warmup?: ListeningWarmup;
   id: string;
   docType: DocType;
   title: string;
@@ -170,7 +197,9 @@ export interface JobRecord {
   id: string;
   status: 'queued' | 'running' | 'completed' | 'failed';
   stage:
-    'queued' | 'ingesting' | 'outlining' | 'compiling' | 'validating' | 'repairing' | 'completed' | 'failed';
+    'queued' | 'ingesting' | 'warming' | 'outlining' | 'compiling' | 'validating' | 'repairing' | 'completed' | 'failed';
+  warmupOnly?: boolean;
+  warmupReady?: boolean;
   titleHint: string;
   progressPct: number;
   bookId?: string;

@@ -19,6 +19,7 @@ export function importRoutes(app: FastifyInstance, jobs: JobManager, store: Json
           .regex(/\.(vtt|srt|txt|md)$/i),
         content: z.string().min(1).max(8000000),
         docType: z.enum(['book', 'transcript']).optional(),
+        captionSource: z.enum(['manual', 'automatic', 'unknown']).optional(),
         title: text,
         series: text,
         authors: text,
@@ -48,8 +49,17 @@ export function importRoutes(app: FastifyInstance, jobs: JobManager, store: Json
   app.post('/api/books/:id/recompile', async (req, reply) => {
     const { id } = z.object({ id: bookId }).parse(req.params);
     const book = await store.book(id);
-    return reply.code(202).send({ jobId: await jobs.create({ type: 'recompile', bookId: id }, book.title) });
+    const options = z.strictObject({ refreshYoutube: z.boolean().optional() }).parse(req.body ?? {});
+    if (options.refreshYoutube && !book.youtubeVideoId) return reply.code(400).send({ error: '这本书没有 YouTube 视频来源' });
+    return reply.code(202).send({ jobId: await jobs.create({ type: 'recompile', bookId: id, ...options }, book.title) });
   });
+  app.post('/api/books/:id/warmup', async (req, reply) => {
+    const { id } = z.object({ id: bookId }).parse(req.params);
+    const book = await store.book(id);
+    if (book.docType !== 'transcript') return reply.code(400).send({ error: '听前热身仅适用于播客转录' });
+    return reply.code(202).send({ jobId: await jobs.startWarmup(id, book.title) });
+  });
+  app.get('/api/jobs/:id/warmup', req => jobs.warmup(jobParams.parse(req.params).id));
   app.get('/api/jobs', () => jobs.list());
   app.get('/api/jobs/:id', (req) => jobs.get(jobParams.parse(req.params).id));
   app.post('/api/jobs/:id/retry', async (req, reply) =>

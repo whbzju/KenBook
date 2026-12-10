@@ -2,21 +2,24 @@ import { useState, type FormEvent } from 'react';
 import { submit } from '../api/client';
 import { Modal } from './Modal';
 
-export function ImportModal({ close, onCreated }: { close: () => void; onCreated: () => void }) {
+export function ImportModal({ close, onCreated, openHistory }: { close: () => void; onCreated: () => void; openHistory: () => void }) {
   const [mode, setMode] = useState<'file' | 'youtube'>('youtube');
   const [url, setUrl] = useState(''),
     [file, setFile] = useState<File>(),
     [title, setTitle] = useState(''),
     [hint, setHint] = useState('');
+  const [captionSource, setCaptionSource] = useState('unknown');
   const [docType, setDocType] = useState('');
   const [error, setError] = useState(''),
     [busy, setBusy] = useState(false);
+  const isTranscriptFile = docType === 'transcript' || (!docType && /\.(srt|vtt)$/i.test(file?.name || ''));
   function choose(selected?: File) {
     if (!selected) return;
     if (!/\.(srt|vtt|txt|md)$/i.test(selected.name) || selected.size > 8000000) {
       setError('请选择 8 MB 以内的 SRT、VTT、TXT 或 Markdown 文件');
       return;
     }
+    setCaptionSource('unknown');
     setFile(selected);
     setMode('file');
     setError('');
@@ -33,6 +36,7 @@ export function ImportModal({ close, onCreated }: { close: () => void; onCreated
           : {
               filename: file!.name,
               docType: docType || undefined,
+              captionSource: isTranscriptFile ? captionSource : undefined,
               content: await file!.text(),
               title: title.trim() || undefined,
               domainHint: hint.trim() || undefined
@@ -95,6 +99,14 @@ export function ImportModal({ close, onCreated }: { close: () => void; onCreated
                 <option value="book">书籍正文</option>
               </select>
             </label>
+            {isTranscriptFile && <label>
+              字幕来源
+              <select className="modal-input" value={captionSource} onChange={e => setCaptionSource(e.target.value)}>
+                <option value="unknown">不确定</option>
+                <option value="automatic">自动转写</option>
+                <option value="manual">人工字幕</option>
+              </select>
+            </label>}
             <label>
               书名（可选）
               <input
@@ -117,6 +129,7 @@ export function ImportModal({ close, onCreated }: { close: () => void; onCreated
         </label>
         {error && <p role="alert">{error}</p>}
         <footer>
+          <button type="button" className="briefing-link" style={{ marginRight: 'auto' }} onClick={openHistory}>导入记录</button>
           <button className="quiet-btn primary" disabled={busy}>
             {busy ? '正在提交…' : '开始编译'}
           </button>

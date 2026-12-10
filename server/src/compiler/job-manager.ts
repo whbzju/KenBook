@@ -1,21 +1,23 @@
 import { EventEmitter } from 'node:events';
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, readdir, rename, rm } from 'node:fs/promises';
+import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { AIHostConfig, JobRecord } from '../../../shared/types.js';
+import type { AIHostConfig, JobRecord, ListeningWarmup } from '../../../shared/types.js';
 import { LIBRARY_BOOKS } from '../../../shared/library.js';
 import { createHost } from '../ai/factory.js';
 import type { AICompilerHost } from '../ai/types.js';
 import { parseFile, type FileInput, type RawSource } from '../ingest/subtitle-parser.js';
-import { ingestYoutube } from '../ingest/youtube.js';
+import { hasNativeCaptions, ingestYoutube, youtubeId } from '../ingest/youtube.js';
 import { atomicWrite, readJson, type JsonStore } from '../store/json-store.js';
+import { captionDigest, generateWarmup, matchBookQuotes, reanchorWarmup } from './warmup.js';
 import { compile } from './pipeline.js';
 import { stripMarks } from './validator.js';
 
 export type SourceRequest =
   | { type: 'file'; file: FileInput }
   | { type: 'youtube'; url: string; domainHint?: string; hostOverride?: AIHostConfig }
-  | { type: 'recompile'; bookId: string };
+  | { type: 'recompile'; bookId: string; refreshYoutube?: boolean }
+  | { type: 'warmup'; bookId: string };
 const fail = (message: string, statusCode: number) => Object.assign(new Error(message), { statusCode });
 
 export class JobManager {
@@ -69,6 +71,29 @@ export class JobManager {
     await write;
   }
   private statusWrites: Promise<void> = Promise.resolve();
+  private startingWarmups = new Map<string, Promise<string>>();
+  startWarmup(bookId: string, title: string) {
+    const active = this.list().find(job =>
+      job.warmupOnly && job.bookId === bookId && (job.status === 'queued' || job.status === 'running')
+    );
+    if (active) return Promise.resolve(active.id);
+    const pending = this.startingWarmups.get(bookId);
+    if (pending) return pending;
+    const job = this.create({ type: 'warmup', bookId }, title)
+      .finally(() => this.startingWarmups.delete(bookId));
+    this.startingWarmups.set(bookId, job);
+    return job;
+  }
+
+  async warmup(id: string) {
+    const job = this.get(id);
+    if (!job.warmupReady) throw fail('热身词表尚未就绪', 404);
+    const result = job.status === 'completed' && job.bookId
+      ? (await this.store.book(job.bookId)).warmup
+      : await readJson<ListeningWarmup>(this.file(id, 'warmup.json'));
+    if (!result || (result.videoId && !result.sourceDigest)) throw fail('请在阅读页校准这期英语原轨', 409);
+    return result;
+  }
   async create(source: SourceRequest, title: string) {
     const id = randomUUID(),
       now = new Date().toISOString();
@@ -83,6 +108,8 @@ export class JobManager {
       createdAt: now,
       updatedAt: now
     };
+    if (source.type === 'warmup' || source.type === 'recompile') job.bookId = source.bookId;
+    if (source.type === 'warmup') job.warmupOnly = true;
     await atomicWrite(this.file(id), job);
     this.records.set(id, job);
     this.enqueue(id);
@@ -90,7 +117,7 @@ export class JobManager {
   }
   async retry(id: string) {
     if (this.get(id).status !== 'failed') throw fail('只有失败的任务可重试', 409);
-    await this.update(id, { status: 'queued', stage: 'queued', error: undefined }, '重试任务');
+    await this.update(id, { status: 'queued', stage: 'queued', error: undefined, warmupReady: false }, '重试任务');
     this.enqueue(id);
     return id;
   }
@@ -104,39 +131,46 @@ export class JobManager {
   }
   private async raw(id: string, source: SourceRequest): Promise<RawSource> {
     const cache = this.file(id, 'raw-source.json');
+    const existing = source.type === 'recompile' || source.type === 'warmup'
+      ? await this.store.book(source.bookId) : undefined;
+    const videoId = source.type === 'youtube' ? youtubeId(source.url) : existing?.youtubeVideoId;
     try {
-      return await readJson(cache);
+      const cached = await readJson<RawSource>(cache);
+      if (!videoId || hasNativeCaptions(cached, videoId)) return cached;
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e;
     }
     let raw: RawSource;
-    if (source.type === 'file') raw = parseFile(source.file);
-    else if (source.type === 'youtube')
-      raw = { ...(await ingestYoutube(source.url)), domainHint: source.domainHint };
-    else {
-      const book = await this.store.book(source.bookId);
-      try {
-        raw = await readJson(join(this.store.root, 'library', book.id, 'raw-source.json'));
-      } catch (e) {
-        if ((e as NodeJS.ErrnoException).code !== 'ENOENT' || !LIBRARY_BOOKS.some((b) => b.id === book.id))
-          throw e;
-        raw = {
-          title: book.title,
-          channel: book.series,
-          authors: book.authors,
-          docType: book.docType,
+    if (source.type === 'file') {
+      raw = parseFile(source.file);
+    } else if (source.type === 'youtube') {
+      raw = { ...await ingestYoutube(source.url), domainHint: source.domainHint };
+    } else {
+      const book = existing!;
+      const refresh = source.type === 'recompile' && source.refreshYoutube;
+      if (refresh && !videoId) throw fail('这本书没有 YouTube 视频来源', 400);
+      let saved: RawSource | undefined;
+      if (!refresh) {
+        try {
+          saved = await this.store.rawSource(book.id);
+        } catch (e) {
+          if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e;
+          if (!videoId && source.type !== 'warmup' && !LIBRARY_BOOKS.some(b => b.id === book.id)) throw e;
+        }
+      }
+      if (videoId && (!saved || !hasNativeCaptions(saved, videoId))) {
+        raw = { ...await ingestYoutube('https://www.youtube.com/watch?v=' + videoId), domainHint: saved?.domainHint };
+      } else {
+        raw = saved ?? {
+          title: book.title, channel: book.series, authors: book.authors, docType: book.docType,
           durationSec: book.totalSeconds,
-          videoId: book.youtubeVideoId,
-          segments: book.chapters.flatMap((c) =>
-            c.blocks.map((b) => ({
-              text: b.paragraphs.map(stripMarks).join(' '),
-              startSec: b.seconds,
-              speaker: b.speaker
-            }))
-          )
+          segments: book.chapters.flatMap(c => c.blocks.map(b => ({
+            text: b.paragraphs.map(stripMarks).join(' '), startSec: b.seconds, speaker: b.speaker
+          })))
         };
       }
     }
+    if (videoId && !hasNativeCaptions(raw, videoId)) throw new Error('无法确认原视频英语字幕及时间轴');
     await atomicWrite(cache, raw);
     return raw;
   }
@@ -147,32 +181,56 @@ export class JobManager {
     const config =
       (source.type === 'youtube' && source.hostOverride) || (await this.store.readUser('settings'));
     const host = this.injectedHost || createHost(config);
-    const bookId = source.type === 'recompile' ? source.bookId : 'book-' + id;
+    const bookId = source.type === 'recompile' || source.type === 'warmup' ? source.bookId : 'book-' + id;
+    const profile = await this.store.readUser('profile');
+    let warmup: ListeningWarmup | undefined;
+    if (raw.docType === 'transcript') {
+      try {
+        await this.update(id, { stage: 'warming', progressPct: 10, titleHint: raw.title }, '准备听前词表');
+        const previous = await readJson<ListeningWarmup>(this.file(id, 'warmup.json')).catch(error => {
+          if (error.code !== 'ENOENT') throw error;
+          return undefined;
+        });
+        const existing = source.type === 'warmup' ? await this.store.book(bookId) : undefined;
+        if (previous && !previous.videoId && !raw.videoId) {
+          warmup = previous;
+        } else if (previous && raw.videoId && previous.sourceDigest === captionDigest(raw)) {
+          warmup = reanchorWarmup(previous, raw, profile);
+        } else if (raw.videoId && existing?.warmup && !existing.warmup.sourceDigest) {
+          warmup = reanchorWarmup(existing.warmup, raw, profile);
+        }
+        warmup ??= await generateWarmup(raw, profile, host, this.file(id, 'attempt-' + randomUUID()));
+        if (existing && raw.videoId) warmup = matchBookQuotes(warmup, existing);
+        await atomicWrite(this.file(id, 'warmup.json'), warmup);
+        await this.update(id, { warmupReady: true }, '听前热身已就绪');
+      } catch (e) {
+        if (source.type === 'warmup' || (source.type === 'recompile' && source.refreshYoutube)) throw e;
+        await this.update(id, {}, '热身词表暂未生成，可在阅读页单独补生成：' + (e as Error).message);
+      }
+    }
+    if (source.type === 'warmup') {
+      if (!warmup) throw new Error('听前热身仅适用于播客转录');
+      // The verified track belongs to this job. Only full compilation publishes a new book source.
+      await this.store.saveWarmup(bookId, warmup);
+      await this.update(id, { status: 'completed', stage: 'completed', progressPct: 100 }, '听前热身已保存');
+      return;
+    }
     const book = await compile(
       raw,
-      await this.store.readUser('profile'),
+      profile,
       host,
       this.file(id, 'attempt-' + randomUUID()),
       bookId,
       (stage, progressPct, message) => this.update(id, { stage, progressPct, titleHint: raw.title }, message)
     );
-    const library = join(this.store.root, 'library', bookId);
-    if (source.type === 'recompile') {
-      await this.store.replaceBook(book, raw);
-    } else {
-      const staging = await mkdtemp(this.file(id, 'publish-'));
-      try {
-        await atomicWrite(join(staging, 'raw-source.json'), raw);
-        await atomicWrite(join(staging, 'book.json'), book);
-        await rename(staging, library);
-      } catch (e) {
-        // A crash after rename but before recording completion leaves a complete book.
-        if (!['ENOTEMPTY', 'EEXIST'].includes((e as NodeJS.ErrnoException).code || '')) throw e;
-        await this.store.book(bookId);
-      } finally {
-        await rm(staging, { force: true, recursive: true });
-      }
+    if (warmup) book.warmup = raw.videoId ? matchBookQuotes(warmup, book) : warmup;
+    else if (source.type === 'recompile') {
+      const previous = (await this.store.book(bookId)).warmup;
+      if (!raw.videoId) book.warmup = previous;
+      else if (previous?.sourceDigest === captionDigest(raw)) book.warmup = matchBookQuotes(previous, book);
     }
+    if (source.type === 'recompile') book.addedAt = (await this.store.book(bookId)).addedAt;
+    await this.store.publishBook(book, raw, source.type === 'recompile' ? 'replace' : 'create');
     await this.update(
       id,
       { status: 'completed', stage: 'completed', progressPct: 100, bookId },

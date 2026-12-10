@@ -1,5 +1,5 @@
 import { basename, extname } from 'node:path';
-import type { DocType } from '../../../shared/types.js';
+import type { CaptionSource, DocType } from '../../../shared/types.js';
 
 export interface Segment {
   text: string;
@@ -8,6 +8,10 @@ export interface Segment {
   speaker?: string;
 }
 export interface RawSource {
+  captionSource?: CaptionSource;
+  captionTrack?: string;
+  captionLanguage?: string;
+  timedTokens?: { word: string; seconds: number; exact: boolean }[];
   title: string;
   docType: DocType;
   channel: string;
@@ -18,6 +22,7 @@ export interface RawSource {
   segments: Segment[];
 }
 export interface FileInput {
+  captionSource?: CaptionSource;
   filename: string;
   content: string;
   title?: string;
@@ -36,6 +41,7 @@ function clean(text: string) {
   return text
     .replace(/<v\s+([^>]+)>/gi, '>> [$1] ')
     .replace(/<\/?(?:c|i|b|u|v|lang)(?:[.\s][^>]*)?>|<[\d:.]+>/gi, '')
+    .replace(/\[(?:music|applause|laughter|snorts|cheering|inaudible|crosstalk|sighs|clears throat)\]/gi, ' ')
     .replace(/&lt;/g, '<')
     .replace(/&gt;/g, '>')
     .replace(/&nbsp;/g, ' ')
@@ -108,10 +114,21 @@ export function parseFile(input: FileInput): RawSource {
     .replace(/\r\n?/g, '\n')
     .trim();
   let segments: Segment[];
+  let timedTokens: RawSource['timedTokens'];
   if (ext === '.json3') {
     const data = JSON.parse(content) as {
-      events: { tStartMs: number; dDurationMs?: number; segs?: { utf8: string }[] }[];
+      events: { tStartMs: number; dDurationMs?: number; segs?: { utf8: string; tOffsetMs?: number }[] }[];
     };
+    timedTokens = data.events.flatMap(event =>
+      (event.segs ?? []).flatMap((part, i) => {
+        const words = clean(part.utf8).toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+        const hasOffsets = event.segs?.some(s => s.tOffsetMs !== undefined);
+        return words.map((word, n) => ({
+          word, seconds: (event.tStartMs + (part.tOffsetMs ?? 0)) / 1000,
+          exact: n === 0 && (part.tOffsetMs !== undefined || (i === 0 && !!hasOffsets))
+        }));
+      })
+    );
     segments = mergeCues(
       data.events
         .filter((e) => e.segs?.length)
@@ -141,6 +158,8 @@ export function parseFile(input: FileInput): RawSource {
     channel: input.series || '本地导入',
     authors: input.authors,
     domainHint: input.domainHint,
+    captionSource: input.captionSource,
+    timedTokens,
     docType: input.docType || (segments[0].startSec === undefined ? 'book' : 'transcript'),
     durationSec: segments.at(-1)?.endSec,
     segments

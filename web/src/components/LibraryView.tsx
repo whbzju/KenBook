@@ -28,6 +28,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
   onShowToast
 }) => {
   const [tab, setTab] = useState<LibTab>('all');
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [revision, setRevision] = useState(0);
@@ -179,7 +180,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
         </div>
       </div>
 
-      <JobQueue revision={revision} refresh={onRefresh}/>
+      <JobQueue historyOpen={historyOpen} closeHistory={() => setHistoryOpen(false)} revision={revision} refresh={onRefresh}/>
       {tab !== 'vault' ? (
         <div className="book-list">
           {filteredBooks.map(book => {
@@ -315,7 +316,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
         </div>
       )}
 
-      {importOpen && <ImportModal close={()=>setImportOpen(false)} onCreated={()=>setRevision(n=>n+1)}/>}
+      {importOpen && <ImportModal openHistory={() => { setImportOpen(false); setHistoryOpen(true); }} close={()=>setImportOpen(false)} onCreated={()=>setRevision(n=>n+1)}/>}
       {settingsOpen && <SettingsModal close={()=>setSettingsOpen(false)} saved={()=>onShowToast('设置已保存')}/>}
     </div>
   );

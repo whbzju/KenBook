@@ -78,6 +78,7 @@ export function YouTubeAudioDock({
   }, [seek]);
   useEffect(() => {
     let active = true,
+      embedFailed = false,
       timer = 0;
     const deadline = window.setTimeout(() => {
       if (active && !ready.current) setError('播放器连接超时');
@@ -98,7 +99,7 @@ export function YouTubeAudioDock({
           },
           events: {
             onReady: ({ target: p }: { target: Player }) => {
-              if (!active) return;
+              if (!active || embedFailed) return;
               ready.current = true;
               setError('');
               p.seekTo(target.current.seconds, true);
@@ -111,7 +112,14 @@ export function YouTubeAudioDock({
               }, 350);
             },
             onError: () => {
-              if (active) setError('当前视频无法嵌入播放');
+              if (!active) return;
+              embedFailed = true;
+              clearInterval(timer);
+              clearTimeout(deadline);
+              ready.current = false;
+              setPlaying(false);
+              setPosition(target.current.seconds);
+              setError('当前视频无法嵌入播放');
             }
           }
         });
@@ -161,8 +169,9 @@ export function YouTubeAudioDock({
           step=".25"
           onChange={(e) => {
             const s = Number(e.target.value);
+            target.current = { seconds: s };
             setPosition(s);
-            player.current?.seekTo(s, true);
+            if (ready.current) player.current?.seekTo(s, true);
           }}
         />
       </div>

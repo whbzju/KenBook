@@ -151,7 +151,7 @@ export async function compile(
     });
     return result;
   }
-  const { segments, ...metadata } = raw;
+  const { segments, timedTokens: _timing, ...metadata } = raw;
   const indexed = segments.map((s, index) => ({ ...s, index }));
   const allIds = new Set(indexed.map((s) => 's' + s.index));
   const count = segments.reduce((n, s) => n + wordCount(s.text), 0);
