@@ -170,3 +170,122 @@ it('detects a missing short source segment even inside an otherwise faithful mer
   book.chapters[0].blocks[0].id = 's0-s1';
   expect(validateBook(book, source).errors.map((e) => e.code)).toContain('fidelity');
 });
+
+it('runs Pass 2 focused enrichment without nesting or mutating prose and skips mastered keys', async () => {
+  const richRaw = parseFile({
+    filename: 'pod.vtt',
+    content:
+      'WEBVTT\n\n00:00:00.000 --> 00:00:05.000\nHe managed a large book in the seat and dealt with distressed credit when everyone neutralizes factor risk.'
+  });
+  const segs = richRaw.segments.map((s, index) => ({ ...s, index }));
+  const host = new MockHost((task) => {
+    if (task.taskKind === 'enrich') {
+      return {
+        annotations: [
+          {
+            blockId: 's0',
+            paragraphIndex: 0,
+            exactSpan: 'distressed credit',
+            conceptKey: 'distressed-credit',
+            type: 'term',
+            term: 'distressed credit',
+            cn: '困境债权投资',
+            l1: '投资陷入财务困境企业的折价债券，靠重组或清算回收获利。',
+            l2Mechanism: '通过折价买入违约或濒临违约债权，在破产重组中转化为新股权或优先受偿。'
+          },
+          {
+            blockId: 's0',
+            paragraphIndex: 0,
+            exactSpan: 'book',
+            conceptKey: 'trading-book',
+            type: 'term',
+            term: 'book',
+            cn: '组合账簿（金融行话）',
+            l1: '这里不是「书」，而是基金经理负责操盘的整个多空投资组合。'
+          },
+          {
+            blockId: 's0',
+            paragraphIndex: 0,
+            exactSpan: 'when everyone neutralizes factor risk',
+            conceptKey: 'syntax-neutralize-crowding',
+            type: 'note',
+            term: '复杂句拆解',
+            cn: '条件状语与行业背景',
+            l1: '主干指当所有同行同时把同一批风格因子对冲掉时，原本分散的持仓会暗中变得拥挤。',
+            l2Mechanism: 'neutralize 在量化里指把组合对某因子的暴露调到零。'
+          },
+          {
+            blockId: 's0',
+            paragraphIndex: 0,
+            exactSpan: 'in the seat',
+            conceptKey: 'in-the-seat',
+            type: 'vocab',
+            term: 'in the seat',
+            cn: '亲自操盘',
+            l1: '已掌握测试项，应被跳过。'
+          }
+        ],
+        quotes: [],
+        extensions: []
+      };
+    }
+    return draft(segs);
+  });
+
+  const profile = { ...defaultProfile, masteredKeys: ['in-the-seat'] };
+  const compiled = await compile(richRaw, profile, host, '/unused', 'enriched-test', async () => {});
+  const para = compiled.chapters[0].blocks[0].paragraphs[0];
+  expect(para).toContain('{{ann:');
+  expect(para).toContain('|distressed credit}}');
+  expect(para).toContain('|book}}');
+  expect(para).toContain('|when everyone neutralizes factor risk}}');
+  expect(para).not.toContain('|in the seat}}');
+  expect(Object.values(compiled.annotations).some((a) => a.conceptKey === 'distressed-credit' && a.l2Mechanism)).toBe(true);
+  expect(compiled.chapters[0].id).toBe('ch-01');
+  expect(compiled.readingTime).toMatch(/词 · 精读约 \d+/);
+});
+
+it('backfills earlier missed term occurrences and updates firstTurnId to the true first mention', async () => {
+  const twoBlockRaw = parseFile({
+    filename: 'backfill.vtt',
+    content:
+      'WEBVTT\n\n00:00:00.000 --> 00:00:04.000\nHe began in restructuring and distressed credit at Silver Point.\n\n00:00:10.000 --> 00:00:15.000\nYou got started in restructuring and distressed credit before equities.'
+  });
+  const segs = twoBlockRaw.segments.map((s, index) => ({ ...s, index }));
+  const host = new MockHost((task) => {
+    if (task.taskKind === 'enrich') return { annotations: [], quotes: [], extensions: [] };
+    const b = draft(segs);
+    // AI only annotated the second block (s1), missing the first mention in s0!
+    b.annotations['distressed-credit'] = {
+      id: 'distressed-credit',
+      conceptKey: 'distressed-credit',
+      type: 'term',
+      term: 'distressed credit',
+      cn: '困境债权',
+      l1: '折价买入困境企业债权。',
+      firstTurnId: 's1',
+      firstTime: '00:10'
+    };
+    b.annotations['restructuring'] = {
+      id: 'restructuring',
+      conceptKey: 'restructuring',
+      type: 'term',
+      term: 'restructuring',
+      cn: '债务重组',
+      l1: '重新安排企业债务结构。',
+      firstTurnId: 's1',
+      firstTime: '00:10'
+    };
+    b.chapters[0].blocks[1].paragraphs[0] =
+      'You got started in {{ann:restructuring|restructuring}} and {{ann:distressed-credit|distressed credit}} before equities.';
+    return b;
+  });
+
+  const compiled = await compile(twoBlockRaw, defaultProfile, host, '/unused', 'bf-test', async () => {});
+  const p0 = compiled.chapters[0].blocks[0].paragraphs[0];
+  expect(p0).toContain('|distressed credit}}');
+  expect(p0).toContain('|restructuring}}');
+  const dc = Object.values(compiled.annotations).find((a) => a.conceptKey === 'distressed-credit')!;
+  expect(dc.firstTurnId).toBe('s0');
+  expect(dc.firstTime).toBe('00:00');
+});

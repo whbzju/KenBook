@@ -138,7 +138,7 @@ export function YouTubeAudioDock({
   }, [book.youtubeVideoId, book.totalSeconds]);
   return (
     <aside className="audio-dock" aria-label="YouTube 原声">
-      <div className="yt-frame" ref={mount} />
+      <div className="yt-frame" hidden={!!error} ref={mount} />
       <button
         className="audio-play-btn"
         aria-label={playing ? '暂停' : '播放'}

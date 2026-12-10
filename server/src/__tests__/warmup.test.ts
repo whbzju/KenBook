@@ -64,6 +64,7 @@ it('makes an import preview available before compilation and can independently b
       if (++warmups === 2) await backfillGate;
       return {context, entries: [entry]};
     }
+    if (task.taskKind === 'enrich') return {annotations: [], quotes: [], extensions: []};
     compiling();
     await gate;
     return {
@@ -122,9 +123,14 @@ it('anchors the expression at the actual caption token when the sentence spans m
   ]})});
   expect(source.segments).toHaveLength(1);
   expect(verifyWarmup({context, entries: [entry]}, source, defaultProfile).entries[0])
-    .toMatchObject({seconds: 5, anchorKind: 'word'});
+    .toMatchObject({seconds: 5, anchorKind: 'word', sentenceAnchor: {seconds: 1.2, exact: false}});
   expect(verifyWarmup({context, entries: [{...entry, expression: 'road'}]}, source, defaultProfile).entries[0])
     .toMatchObject({seconds: 8.2, anchorKind: 'cue'});
+  const multi = {...entry, sentence: 'Well. ' + entry.sentence};
+  const withOffsets = {...source, timedTokens: source.timedTokens!.map((t, i) =>
+    i === 1 ? {...t, seconds: 2.4, exact: true} : t)};
+  expect(verifyWarmup({context, entries: [multi]}, withOffsets, defaultProfile).entries[0])
+    .toMatchObject({seconds: 5, sentenceAnchor: {seconds: 2.4, exact: true}});
 });
 
 
@@ -134,7 +140,7 @@ it('requires source language, video identity and a unique timing match before is
     timedTokens:entry.sentence.toLowerCase().replace('.', '').split(' ').map((word,i) => ({word, seconds:i, exact:true}))};
   const verified = verifyWarmup({context,entries:[entry]}, source, defaultProfile);
   expect(verified.sourceDigest).toBe(captionDigest(source));
-  expect(verified.entries[0]).toMatchObject({anchorKind:'word',seconds:1});
+  expect(verified.entries[0]).toMatchObject({anchorKind:'word',seconds:1,sentenceAnchor:{seconds:0,exact:true}});
   const old = {...verified, sourceDigest:undefined, entries:[{...verified.entries[0],seconds:0}]};
   expect(reanchorWarmup(old,source,defaultProfile)?.entries[0].seconds).toBe(1);
   expect(reanchorWarmup({...old,videoId:'other'},source,defaultProfile)).toBeUndefined();

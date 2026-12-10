@@ -1,8 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createApp } from '../app.js';
+import { JsonStore } from '../store/json-store.js';
+import { parseFile } from '../ingest/subtitle-parser.js';
+import { LIBRARY_BOOKS } from '../../../shared/library.js';
 import type { BookSummary } from '../../../shared/types.js';
 
 describe('local library and reading state', () => {
@@ -33,6 +36,77 @@ describe('local library and reading state', () => {
     await app.close();
     app = await createApp(dir);
     expect(await library()).toEqual([]);
+  });
+
+  it('publishes source, book and shelf together across failed replacements and restarts', async () => {
+    const store = new JsonStore(dir);
+    const original = { ...LIBRARY_BOOKS[0], id: 'publication-test' };
+    const raw = parseFile({ filename: 'source.txt', content: 'First edition.' });
+    const next = { ...original, title: 'Second edition' };
+    const nextRaw = { ...raw, title: next.title };
+    const broken = { ...next, toJSON() { throw new Error('failed to serialize book'); } };
+    await expect(store.publishBook(broken, nextRaw, 'create')).rejects.toThrow('serialize');
+    expect(await library()).toHaveLength(3);
+    await store.publishBook(original, raw, 'create');
+
+    for (const [book, source] of [[original, raw], [next, nextRaw]] as const) {
+      await expect(store.publishBook(broken, { ...raw, title: 'unpublished' }, 'replace')).rejects.toThrow('serialize');
+      const reopened = new JsonStore(dir);
+      await reopened.init();
+      expect(await reopened.book(book.id)).toEqual(book);
+      expect(await reopened.rawSource(book.id)).toEqual(source);
+      expect((await library()).find(item => item.id === book.id)?.title).toBe(book.title);
+      if (book === original) await reopened.publishBook(next, nextRaw, 'replace');
+    }
+    await store.deleteBook(original.id);
+    await expect(store.publishBook(next, nextRaw, 'replace')).rejects.toMatchObject({ code: 'ENOENT' });
+    expect(await library()).toHaveLength(3);
+  });
+
+  it('serves the shelf from its index and keeps chapters out of vault responses', async () => {
+    const before = await library();
+    const vault = (await app.inject('/api/library/vault')).json();
+    expect(vault).toHaveLength(before.length);
+    expect(Object.keys(vault[0]).sort()).toEqual(['annotations', 'id', 'quotes', 'title']);
+    await writeFile(join(dir, 'library', before[0].id, 'book.json'), 'incomplete detail');
+    expect(await library()).toEqual(before);
+    expect((await app.inject('/api/books/' + before[1].id)).statusCode).toBe(200);
+  });
+
+  it.each(['{', '{"metrics":{}}'])('rebuilds a corrupt shelf index (%s) from its book', async invalid => {
+    const before = await library();
+    const path = join(dir, 'library', before[0].id, 'summary.json');
+    await writeFile(path, invalid);
+    const response = await app.inject('/api/library');
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual(before);
+    expect(JSON.parse(await readFile(path, 'utf8'))).toMatchObject({ id: before[0].id, metrics: before[0].metrics });
+    // If the source is also unreadable the other books must still be listed.
+    await writeFile(path, invalid);
+    await writeFile(join(dir, 'library', before[0].id, 'book.json'), '{');
+    expect(await library()).toEqual(before.slice(1));
+  });
+
+  it('returns healthy vault entries and identifies an unreadable book', async () => {
+    const books = await library();
+    const path = join(dir, 'library', books[0].id, 'book.json');
+    await writeFile(path, '{');
+    const response = await app.inject('/api/library/vault?includeUnavailable=true');
+    expect(response.statusCode).toBe(200);
+    const vault = response.json();
+    expect(vault.unavailableIds).toEqual([books[0].id]);
+    expect(vault.books.map((book: BookSummary) => book.id).sort()).toEqual(books.slice(1).map(book => book.id).sort());
+    expect(vault.books.some((book: { quotes: unknown[] }) => book.quotes.length)).toBe(true);
+    expect((await app.inject('/api/library/vault')).json()).toEqual(vault.books);
+  });
+
+  it('records a visit without overwriting a newer saved position', async () => {
+    await patch('progress', { bookId: 'b', progress: 90, lastBlockId: 'later' });
+    const readAt = new Date().toISOString();
+    expect((await patch('progress', { bookId: 'b', readAt })).statusCode).toBe(200);
+    expect((await user()).state).toMatchObject({
+      progressByBook: { b: 90 }, lastBlockByBook: { b: 'later' }, lastReadAtByBook: { b: readAt }
+    });
   });
 
   it('persists mastery and reflects it in both interviews after restart', async () => {

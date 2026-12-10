@@ -1,8 +1,8 @@
-import { changeReading, readingSnapshot } from './api/reading-state';
+import { changeReading } from './api/reading-state';
 import React, { useState, useCallback, useRef, useEffect } from 'react';
-import { cache, cached, getBooks } from './api/client';
-import { LIBRARY_BOOKS } from './data/library';
+import { cachedBook, cachedShelf, getBook, getShelf, saveBook, saveShelf } from './api/library';
 import { useReadingStore } from './hooks/useReadingStore';
+import type { BookSummary, EbookItem } from './types/ebook';
 import { LibraryView } from './components/LibraryView';
 import { ReaderView } from './components/ReaderView';
 
@@ -32,37 +32,75 @@ export const App: React.FC = () => {
   const { store, updatePrefs, toggleLayer, toggleMastered, toggleStarred, setBookProgress } =
     useReadingStore();
 
-  const [books, setBooks] = useState(() => cached('ken.library.v1', LIBRARY_BOOKS));
-  const requestId = useRef(0);
+  const [activeBookId, setActiveBookId] = useState<string | null>(readBookIdFromUrl);
+  const [books, setBooks] = useState<BookSummary[]>(cachedShelf);
+  const shelfRequest = useRef(0);
   const refreshBooks = useCallback(async () => {
-    const id = ++requestId.current;
+    const id = ++shelfRequest.current;
     try {
-      const library = await getBooks();
-      if (id === requestId.current) {
-        setBooks(library);
-        cache('ken.library.v1', library);
+      const shelf = await getShelf();
+      if (id === shelfRequest.current) {
+        setBooks(shelf);
+        saveShelf(shelf);
       }
     } catch {
-      /* Continue reading cached books when offline. */
+      /* The last shelf remains available offline. */
     }
   }, []);
   useEffect(() => {
+    if (activeBookId) return;
     void refreshBooks();
     window.addEventListener('online', refreshBooks);
+    window.addEventListener('focus', refreshBooks);
     return () => {
-      requestId.current++;
+      shelfRequest.current++;
       window.removeEventListener('online', refreshBooks);
+      window.removeEventListener('focus', refreshBooks);
     };
-  }, [refreshBooks]);
+  }, [activeBookId, refreshBooks]);
 
-  const [activeBookId, setActiveBookId] = useState<string | null>(readBookIdFromUrl);
+  const [detail, setDetail] = useState<EbookItem>();
+  const [detailError, setDetailError] = useState('');
+  const [detailRevision, setDetailRevision] = useState(0);
+  const refreshDetail = useCallback(() => setDetailRevision(value => value + 1), []);
   useEffect(() => {
-    const onPop = () => setActiveBookId(readBookIdFromUrl());
-    window.addEventListener('popstate', onPop);
-    return () => window.removeEventListener('popstate', onPop);
-  }, []);
+    if (!activeBookId) {
+      setDetail(undefined);
+      return;
+    }
+    let active = true;
+    setDetailError('');
+    const offlineBook = cachedBook(activeBookId);
+    setDetail(current => current?.id === activeBookId ? current : offlineBook);
+    getBook(activeBookId).then(book => {
+      if (!active) return;
+      saveBook(book);
+      setDetail(book);
+    }).catch(error => {
+      if (!active) return;
+      if (error.status === 404) setDetail(undefined);
+      setDetailError(error.message);
+    });
+    window.addEventListener('online', refreshDetail);
+    return () => {
+      active = false;
+      window.removeEventListener('online', refreshDetail);
+    };
+  }, [activeBookId, detailRevision, refreshDetail]);
+
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const toastTimer = useRef<number | null>(null);
+
+  useEffect(() => {
+    const onPopState = () => setActiveBookId(readBookIdFromUrl());
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  const navigateBook = useCallback((id: string | null) => {
+    writeBookIdToUrl(id);
+    setActiveBookId(id);
+  }, []);
 
   const showToast = useCallback((msg: string) => {
     setToastMsg(msg);
@@ -70,17 +108,17 @@ export const App: React.FC = () => {
     toastTimer.current = window.setTimeout(() => setToastMsg(null), 2200);
   }, []);
 
-  const activeBook = activeBookId ? books.find((b) => b.id === activeBookId) || null : null;
+  const activeBook = detail?.id === activeBookId ? detail : undefined;
 
   return (
     <>
       {activeBook ? (
         <ReaderView
           key={activeBook.id}
-          onRefresh={refreshBooks}
           book={activeBook}
+          onRefresh={refreshDetail}
           store={store}
-          onBack={() => { writeBookIdToUrl(null); setActiveBookId(null); }}
+          onBack={() => navigateBook(null)}
           onUpdatePrefs={updatePrefs}
           onToggleLayer={toggleLayer}
           onToggleMastered={toggleMastered}
@@ -88,6 +126,21 @@ export const App: React.FC = () => {
           onSetProgress={setBookProgress}
           onShowToast={showToast}
         />
+      ) : activeBookId ? (
+        <div
+          style={{
+            minHeight: '100vh',
+            display: 'grid',
+            placeItems: 'center',
+            color: 'var(--ink-muted)',
+            fontSize: 13.5
+          }}
+        >
+          {detailError ? <div role="alert">{detailError}
+            <button className="quiet-btn" onClick={refreshDetail}>重试</button>
+            <button className="quiet-btn" onClick={() => navigateBook(null)}>返回书房</button>
+          </div> : '正在打开精读本…'}
+        </div>
       ) : (
         <LibraryView
           books={books}
@@ -98,12 +151,10 @@ export const App: React.FC = () => {
               route: 'progress',
               body: {
                 bookId: id,
-                progress: readingSnapshot().progressByBook[id] || 0,
                 readAt: new Date().toISOString()
               }
             });
-            writeBookIdToUrl(id);
-            setActiveBookId(id);
+            navigateBook(id);
           }}
           onSetTheme={(theme) => updatePrefs({ theme })}
           onToggleMastered={toggleMastered}

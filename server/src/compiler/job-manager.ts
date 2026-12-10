@@ -10,6 +10,7 @@ import { parseFile, type FileInput, type RawSource } from '../ingest/subtitle-pa
 import { hasNativeCaptions, ingestYoutube, youtubeId } from '../ingest/youtube.js';
 import { atomicWrite, readJson, type JsonStore } from '../store/json-store.js';
 import { captionDigest, generateWarmup, matchBookQuotes, reanchorWarmup } from './warmup.js';
+import { needsSentenceAnchors } from '../../../shared/listening.js';
 import { compile } from './pipeline.js';
 import { stripMarks } from './validator.js';
 
@@ -91,7 +92,7 @@ export class JobManager {
     const result = job.status === 'completed' && job.bookId
       ? (await this.store.book(job.bookId)).warmup
       : await readJson<ListeningWarmup>(this.file(id, 'warmup.json'));
-    if (!result || (result.videoId && !result.sourceDigest)) throw fail('请在阅读页校准这期英语原轨', 409);
+    if (!result || (result.videoId && !result.sourceDigest) || needsSentenceAnchors(result)) throw fail('请在阅读页校准这期英语原轨', 409);
     return result;
   }
   async create(source: SourceRequest, title: string) {
@@ -196,7 +197,7 @@ export class JobManager {
           warmup = previous;
         } else if (previous && raw.videoId && previous.sourceDigest === captionDigest(raw)) {
           warmup = reanchorWarmup(previous, raw, profile);
-        } else if (raw.videoId && existing?.warmup && !existing.warmup.sourceDigest) {
+        } else if (raw.videoId && existing?.warmup && (!existing.warmup.sourceDigest || needsSentenceAnchors(existing.warmup))) {
           warmup = reanchorWarmup(existing.warmup, raw, profile);
         }
         warmup ??= await generateWarmup(raw, profile, host, this.file(id, 'attempt-' + randomUUID()));
@@ -221,7 +222,8 @@ export class JobManager {
       host,
       this.file(id, 'attempt-' + randomUUID()),
       bookId,
-      (stage, progressPct, message) => this.update(id, { stage, progressPct, titleHint: raw.title }, message)
+      (stage, progressPct, message) => this.update(id, { stage, progressPct, titleHint: raw.title }, message),
+      this.file(id, raw.videoId ? 'checkpoints-' + captionDigest(raw) : 'checkpoints')
     );
     if (warmup) book.warmup = raw.videoId ? matchBookQuotes(warmup, book) : warmup;
     else if (source.type === 'recompile') {

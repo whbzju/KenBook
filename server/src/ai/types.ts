@@ -1,7 +1,7 @@
 import type { AIHostConfig } from '../../../shared/types.js';
 
 export interface CompileTaskInput {
-  taskKind: 'warmup' | 'outline' | 'compile-full' | 'compile-chunk' | 'repair';
+  taskKind: 'warmup' | 'outline' | 'compile-full' | 'compile-chunk' | 'enrich' | 'repair';
   systemPrompt: string;
   payload: unknown;
   outputSchemaName: string;

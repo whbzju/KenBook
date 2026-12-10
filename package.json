@@ -7,7 +7,7 @@
   "scripts": {
     "dev": "concurrently --kill-others --names api,web \"npm run dev -w server\" \"npm run dev -w web\"",
     "build": "npm run build -w server && npm run build -w web",
-    "test": "npm test -w server"
+    "test": "npm test -w server && npm test -w web"
   },
   "devDependencies": { "concurrently": "^9.2.0" }
 }

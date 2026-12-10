@@ -1,3 +1,9 @@
+import type { ListeningWarmup } from './types.js';
+
+export function needsSentenceAnchors(warmup: ListeningWarmup) {
+  return !!warmup.videoId && warmup.entries.some(entry => !entry.sentenceAnchor);
+}
+
 // A short target such as "tar" must not highlight the middle of "target".
 export function expressionOffset(sentence: string, expression: string): number {
   if (!expression) return -1;

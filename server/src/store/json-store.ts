@@ -1,15 +1,17 @@
 import { mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
+import { z } from 'zod';
 import type { RawSource } from '../ingest/subtitle-parser.js';
 import { randomUUID } from 'node:crypto';
 import { LIBRARY_BOOKS } from '../../../shared/library.js';
-import { defaultProfile, defaultState } from '../../../shared/reading.js';
+import { bookSummary, defaultProfile, defaultState, shelfEntry } from '../../../shared/reading.js';
 import type {
   AIHostConfig,
   BookSummary,
   EbookItem,
   UserProfile,
-  UserReadingState
+  UserReadingState,
+  VaultResult
 } from '../../../shared/types.js';
 
 export async function readJson<T>(path: string): Promise<T> {
@@ -41,6 +43,27 @@ interface UserFiles {
   state: UserReadingState;
   settings: AIHostConfig;
 }
+
+const shelfIndex = z.object({
+  id: z.string(), docType: z.enum(['transcript', 'book']), title: z.string(), subtitleZh: z.string(),
+  series: z.string(), authors: z.string(), durationOrLength: z.string(), readingTime: z.string(),
+  addedAt: z.string(), tags: z.array(z.string()),
+  metrics: z.object({
+    words: z.number().int().nonnegative(),
+    concepts: z.array(z.tuple([z.string(), z.enum(['term', 'vocab', 'entity', 'note'])]))
+  })
+});
+
+// Only validate the fields the vault renders, so older editions can keep their optional metadata.
+const vaultFields = z.object({
+  title: z.string(),
+  quotes: z.array(z.object({ id: z.string(), text: z.string(), zh: z.string() })),
+  annotations: z.record(z.string(), z.object({
+    id: z.string(), conceptKey: z.string().optional(), term: z.string(), cn: z.string(), l1: z.string(),
+    l2Mechanism: z.string().optional(), l2Context: z.string().optional(),
+    l2Analogy: z.string().optional(), l2Counter: z.string().optional()
+  }))
+});
 
 export class JsonStore {
   private writes: Promise<void> = Promise.resolve();
@@ -89,6 +112,11 @@ export class JsonStore {
       () => {}
     );
     return update;
+  }
+
+  private async bookIds() {
+    const entries = await readdir(join(this.root, 'library'), { withFileTypes: true });
+    return entries.filter(entry => entry.isDirectory() && !entry.name.startsWith('.')).map(entry => entry.name);
   }
 
   private async currentDir(id: string) {
@@ -148,6 +176,7 @@ export class JsonStore {
       try {
         await atomicWrite(join(staging, 'raw-source.json'), raw);
         await atomicWrite(join(staging, 'book.json'), book);
+        await atomicWrite(join(staging, 'summary.json'), shelfEntry(book));
         if (previous) {
           await atomicWrite(join(base, 'current.json'), basename(staging));
         } else {
@@ -166,7 +195,7 @@ export class JsonStore {
       }
       // Old files are unreachable after the commit. Cleanup cannot invalidate the new edition.
       if (previous === base) {
-        await Promise.allSettled(['book.json', 'raw-source.json'].map(
+        await Promise.allSettled(['book.json', 'raw-source.json', 'summary.json'].map(
           file => rm(join(base, file), { force: true })
         ));
       } else if (previous) {
@@ -175,43 +204,51 @@ export class JsonStore {
     });
   }
 
+  private async shelfSummary(id: string, mastered: Set<string>, level: string) {
+    try {
+      const entry = shelfIndex.parse(await this.readPublished(id, 'summary.json'));
+      if (entry.id === id) return bookSummary(entry, mastered, level);
+    } catch (error) {
+      if (!(error instanceof SyntaxError || error instanceof z.ZodError ||
+          (error as NodeJS.ErrnoException).code === 'ENOENT')) throw error;
+    }
+    // Repair the current edition under the same lock used for publish/delete.
+    return this.mutateBook(async () => {
+      const dir = await this.currentDir(id);
+      const book = await readJson<EbookItem>(join(dir, 'book.json'));
+      if (book.id !== id) throw new Error('书目 ID 与目录不匹配');
+      const entry = shelfIndex.parse(shelfEntry(book));
+      await atomicWrite(join(dir, 'summary.json'), entry);
+      return bookSummary(entry, mastered, level);
+    });
+  }
+
   async library(): Promise<BookSummary[]> {
-    const entries = await readdir(join(this.root, 'library'), { withFileTypes: true });
-    const { masteredKeys } = await this.readUser('profile');
-    const summaries = await Promise.all(
-      entries
-        .filter((e) => e.isDirectory() && !e.name.startsWith('.'))
-        .map(async (entry) => {
-          const {
-            id,
-            docType,
-            title,
-            subtitleZh,
-            series,
-            authors,
-            durationOrLength,
-            readingTime,
-            addedAt,
-            tags,
-            annotations
-          } = await this.book(entry.name);
-          const terms = Object.values(annotations).filter((a) => a.type === 'term');
-          return {
-            id,
-            docType,
-            title,
-            subtitleZh,
-            series,
-            authors,
-            durationOrLength,
-            readingTime,
-            addedAt,
-            tags,
-            totalTerms: terms.length,
-            remainingTerms: terms.filter((a) => !masteredKeys.includes(a.conceptKey || a.id)).length
-          };
-        })
-    );
-    return summaries.sort((a, b) => b.addedAt.localeCompare(a.addedAt));
+    const { masteredKeys, englishLevel } = await this.readUser('profile');
+    const mastered = new Set(masteredKeys);
+    const summaries = await Promise.all((await this.bookIds()).map(async id => {
+      try {
+        return await this.shelfSummary(id, mastered, englishLevel);
+      } catch (error) {
+        console.warn('无法读取书目摘要', id, (error as Error).message);
+        return undefined;
+      }
+    }));
+    return summaries.filter((book): book is BookSummary => !!book).sort((a, b) => b.addedAt.localeCompare(a.addedAt));
+  }
+
+  async vault(): Promise<VaultResult> {
+    const ids = await this.bookIds();
+    const results = await Promise.allSettled(ids.map(async id => {
+      const { title, annotations, quotes } = await this.book(id);
+      vaultFields.parse({ title, annotations, quotes });
+      return { id, title, annotations, quotes };
+    }));
+    const vault: VaultResult = { books: [], unavailableIds: [] };
+    results.forEach((result, i) => {
+      if (result.status === 'fulfilled') vault.books.push(result.value);
+      else vault.unavailableIds.push(ids[i]);
+    });
+    return vault;
   }
 }

@@ -68,9 +68,11 @@ export class CliHost implements AICompilerHost {
       '/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex';
     const codex =
       process.env.KEN_CODEX_BIN || (process.platform === 'darwin' && existsSync(desktop) ? desktop : 'codex');
+    const localAgy = process.env.HOME ? join(process.env.HOME, '.local/bin/agy') : '';
+    const agy = process.env.KEN_AGY_BIN || (localAgy && existsSync(localAgy) ? localAgy : 'agy');
     this.binary =
       config.cliBinary ||
-      ({ 'codex-cli': codex, 'claude-cli': 'claude', 'antigravity-cli': 'agy' } as Record<string, string>)[
+      ({ 'codex-cli': codex, 'claude-cli': 'claude', 'antigravity-cli': agy } as Record<string, string>)[
         this.kind
       ];
     if (!this.binary) throw new Error('需要指定 CLI 可执行文件');
@@ -105,6 +107,10 @@ export class CliHost implements AICompilerHost {
         '--skip-git-repo-check',
         '--sandbox',
         'workspace-write',
+        '-c',
+        'model_reasoning_effort="medium"',
+        '-c',
+        'mcp_servers={}',
         '-C',
         input.workDir,
         ...(this.config.model ? ['-m', this.config.model] : []),
@@ -120,7 +126,21 @@ export class CliHost implements AICompilerHost {
         '--',
         prompt
       ],
-      'antigravity-cli': [prompt],
+      'antigravity-cli': [
+        '--sandbox',
+        '--disable-slash-commands',
+        '--output-format',
+        'text',
+        '--settings',
+        JSON.stringify({
+          permissions: {
+            allow: ['read_file(*)', 'write_file(*)', 'edit_file(*)', 'run_command(*)']
+          }
+        }),
+        ...(this.config.model ? ['--model', this.config.model] : []),
+        '-p',
+        prompt
+      ],
       'custom-cli': []
     };
     const variables: Record<string, string> = {
@@ -133,7 +153,7 @@ export class CliHost implements AICompilerHost {
     const args = (this.config.cliArgsTemplate || defaults[this.kind]).map((arg) =>
       arg.replace(/\{\{(\w+)\}\}/g, (match, k) => variables[k] ?? match)
     );
-    const result = await run(this.binary, args, this.config.timeoutMs || 300000, input.workDir, {
+    const result = await run(this.binary, args, this.config.timeoutMs || 480000, input.workDir, {
       ...process.env,
       KEN_INPUT: file('input.json'),
       KEN_OUTPUT: file('output.json'),

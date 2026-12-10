@@ -46,6 +46,7 @@ function tokens(value: string) {
 }
 
 const canonicalKey = (value: string) => tokens(value).map(token => token.word).join('-');
+const sentences = new Intl.Segmenter('en', { granularity: 'sentence' });
 
 export function captionDigest(raw: RawSource) {
   return createHash('sha256').update(JSON.stringify([
@@ -123,11 +124,12 @@ export function verifyWarmup(json: unknown, raw: RawSource, profile: UserProfile
     const originalSentence = raw.segments.slice(first.index, last.index + 1).map((segment, i) =>
       segment.text.slice(i === 0 ? first.at : 0, first.index + i === last.index ? last.end + closing.length : undefined)
     ).join(' ');
-    // Match the whole quote in the unmerged track before using a target-word timestamp.
+    // Match the entire quote once so the sentence and expression refer to the same utterance.
     const timed = raw.timedTokens;
     const startTime = raw.segments[first.index].startSec;
     const endTime = raw.segments[last.index].endSec;
     let anchor;
+    let sentenceAnchor;
     if (timed && startTime !== undefined && endTime !== undefined) {
       const offsets = [];
       for (let i = 0; i < timed.length; i++) {
@@ -135,11 +137,19 @@ export function verifyWarmup(json: unknown, raw: RawSource, profile: UserProfile
             quote.every((token, k) => timed[i + k]?.word === token.word)) offsets.push(i);
       }
       const wordInQuote = quote.findIndex(token => token.at === at);
-      if (offsets.length === 1 && wordInQuote >= 0) anchor = timed[offsets[0] + wordInQuote];
+      if (offsets.length === 1 && wordInQuote >= 0) {
+        anchor = timed[offsets[0] + wordInQuote];
+        const sentence = sentences.segment(item.sentence).containing(at)!;
+        const firstWord = quote.findIndex(token => token.at >= sentence.index);
+        const start = timed[offsets[0] + firstWord];
+        if (start && Number.isFinite(start.seconds) && start.seconds >= 0 && start.seconds <= anchor.seconds) {
+          sentenceAnchor = { seconds: start.seconds, exact: start.exact };
+        }
+      }
     }
-    if (raw.videoId && (!anchor || !Number.isFinite(anchor.seconds) || anchor.seconds < 0 ||
+    if (raw.videoId && (!sentenceAnchor || !anchor || !Number.isFinite(anchor.seconds) || anchor.seconds < 0 ||
         (raw.durationSec !== undefined && anchor.seconds > raw.durationSec))) {
-      issues.push('原轨中没有可核对的目标词时间：' + item.expression);
+      issues.push('原轨中没有可核对的句首或目标词时间：' + item.expression);
       continue;
     }
     entries.push({
@@ -154,6 +164,7 @@ export function verifyWarmup(json: unknown, raw: RawSource, profile: UserProfile
       segmentIndex: first.index,
       seconds: anchor?.seconds ?? startTime,
       anchorKind: anchor ? (anchor.exact ? 'word' : 'cue') : undefined,
+      sentenceAnchor,
       sentenceStart: first.first,
       correction: item.correction,
       uncertain: item.uncertain

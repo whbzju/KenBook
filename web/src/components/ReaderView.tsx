@@ -1,8 +1,11 @@
+import { useReadingProgress } from '../hooks/useReadingProgress';
 import { ReaderWarmup } from './ListeningWarmup';
 import { YouTubeAudioDock } from './YouTubeAudioDock';
+import { estimateReadingTime } from '../../../shared/reading';
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import {
   ArrowLeft,
+  Headphones,
   List,
   X,
   Check,
@@ -37,8 +40,15 @@ type MarginCardState =
       kind: 'annotation';
       annId: string;
       top: number;
+      anchorRect?: { top: number; bottom: number; left: number; width: number };
       pinned: boolean;
       isRepeat: boolean;
+    }
+  | {
+      kind: 'quote';
+      quoteId: string;
+      top: number;
+      anchorRect?: { top: number; bottom: number; left: number; width: number };
     }
   | {
       kind: 'translation';
@@ -49,10 +59,10 @@ type MarginCardState =
 type IndexTab = 'outline' | 'quotes' | 'terms' | 'extensions';
 
 const TYPE_LABEL: Record<AnnType, string> = {
-  term: '投资术语',
+  term: '专业术语',
   vocab: '语境表达',
   entity: '人物典故',
-  note: '批注与呼应'
+  note: '句式与批注'
 };
 
 export const ReaderView: React.FC<ReaderViewProps> = ({
@@ -70,51 +80,62 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
   const { prefs, masteredKeys, starredItems } = store;
 
   const [receded, setReceded] = useState(false);
-  const [progress, setProgress] = useState(store.progressByBook[book.id] || 0);
   const [aaOpen, setAaOpen] = useState(false);
   const [indexOpen, setIndexOpen] = useState(false);
   const [indexTab, setIndexTab] = useState<IndexTab>('outline');
-  const [openOnArrival] = useState(() => new URLSearchParams(window.location.search).get('warmup') === '1' && book.docType === 'transcript');
-  const warmupPanel = useRef<HTMLDivElement>(null);
-  const [warmupOpen, setWarmupOpen] = useState(openOnArrival);
+  const isWarmupRoute = () => book.docType === 'transcript' && new URLSearchParams(window.location.search).get('warmup') === '1';
+  const [warmupOpen, setWarmupOpen] = useState(isWarmupRoute);
+  const lastWarmupSelection = useRef<string>();
+  const pendingWarmupBlock = useRef<string>();
   const [briefingOpen, setBriefingOpen] = useState(false);
   const [flashBlockId, setFlashBlockId] = useState<string | null>(null);
+  const [focusedQuoteId, setFocusedQuoteId] = useState<string | null>(null);
 
   // Right-margin Marginalia state (never covers prose!)
   const [marginCard, setMarginCard] = useState<MarginCardState | null>(null);
 
   const [audioSeek,setAudioSeek]=useState<{seconds:number}|null>(null);
-  const restored=useRef(false);
-  const interacted=useRef(false);
+  const progress = useReadingProgress({
+    book, savedProgress: store.progressByBook[book.id] || 0, lastBlock: store.lastBlockByBook[book.id],
+    save: onSetProgress, notify: onShowToast
+  });
+  useEffect(() => {
+    function syncView() {
+      const open = book.docType === 'transcript' && new URLSearchParams(location.search).get('warmup') === '1';
+      if (open) setAudioSeek(null);
+      setWarmupOpen(open);
+    }
+    window.addEventListener('popstate', syncView);
+    return () => window.removeEventListener('popstate', syncView);
+  }, [book.docType]);
+
+  function openWarmup() {
+    const url = new URL(location.href);
+    url.searchParams.set('warmup', '1');
+    history.pushState({ ...history.state, warmupFromReader: true }, '', url);
+    setAudioSeek(null);
+    setWarmupOpen(true);
+  }
+
+  function closeWarmup() {
+    if (history.state?.warmupFromReader) {
+      history.back();
+    } else {
+      const url = new URL(location.href);
+      url.searchParams.delete('warmup');
+      history.replaceState(history.state, '', url);
+      setWarmupOpen(false);
+    }
+  }
+
   const spreadRef = useRef<HTMLDivElement | null>(null);
   const hoverOpenTimer = useRef<number | null>(null);
   const hoverCloseTimer = useRef<number | null>(null);
   const lastScrollY = useRef(0);
 
-  const lastBlock=store.lastBlockByBook[book.id];
-  useEffect(()=>{
-    if (restored.current || interacted.current) return;
-    const target=!openOnArrival && lastBlock && document.getElementById(lastBlock);
-    if(target) {
-      restored.current=true;
-      target.scrollIntoView({behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth',block:'center'});
-      onShowToast('已回到上次阅读的段落');
-    } else window.scrollTo({top:0,behavior:'instant'});
-  },[book.id,lastBlock,onShowToast,openOnArrival]);
-
-  // Scroll progress & chrome auto-recede
   useEffect(() => {
-    const blocks=Array.from(document.querySelectorAll<HTMLElement>('.reading-block'));
     const onScroll = () => {
-      if (warmupPanel.current && warmupPanel.current.getBoundingClientRect().bottom > window.innerHeight * 0.42) return;
-      interacted.current=true;
       const y = window.scrollY;
-      const max = document.documentElement.scrollHeight - window.innerHeight;
-      const pct = max > 0 ? Math.min(100, Math.max(0, (y / max) * 100)) : 100;
-      setProgress(pct);
-      const visible=blocks.find(b=>b.getBoundingClientRect().bottom>window.innerHeight*0.42) || blocks.at(-1);
-      onSetProgress(book.id,pct,visible?.id);
-
       if (!aaOpen && !indexOpen && y > 160 && y > lastScrollY.current + 6) {
         setReceded(true);
       } else if (y < lastScrollY.current - 8 || y < 100) {
@@ -124,11 +145,12 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
     };
     window.addEventListener('scroll', onScroll, { passive: true });
     return () => window.removeEventListener('scroll', onScroll);
-  }, [book.id, aaOpen, indexOpen, onSetProgress]);
+  }, [aaOpen, indexOpen]);
 
   // Keyboard shortcuts: I (Index), T (Bilingual), P (Pure), Esc (Close)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (warmupOpen) return;
       const tag = (e.target as HTMLElement)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || e.metaKey || e.ctrlKey || e.altKey) return;
       const k = e.key.toLowerCase();
@@ -152,7 +174,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [prefs.pureMode, prefs.translationMode, onUpdatePrefs, onShowToast]);
+  }, [prefs.pureMode, prefs.translationMode, onUpdatePrefs, onShowToast, warmupOpen]);
 
   // Compute occurrences map for every annotation in this book
   const occurrencesByAnn = useMemo(() => {
@@ -196,15 +218,20 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
     // Don't overwrite a pinned deep-dive card on casual hover
     if (marginCard?.kind === 'annotation' && marginCard.pinned) return;
 
+    const r = target.getBoundingClientRect();
+    const anchorRect = { top: r.top, bottom: r.bottom, left: r.left, width: r.width };
+    const top = computeMarginTop(target);
+
     hoverOpenTimer.current = window.setTimeout(() => {
       setMarginCard({
         kind: 'annotation',
         annId,
-        top: computeMarginTop(target),
+        top,
+        anchorRect,
         pinned: false,
         isRepeat
       });
-    }, 170); // Gentle 170ms delay eliminates accidental hover flicker!
+    }, 150);
   };
 
   const handleAnnLeave = () => {
@@ -223,10 +250,12 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
     if (!ann || !isAnnVisible(ann)) return;
     if (hoverOpenTimer.current) clearTimeout(hoverOpenTimer.current);
     if (hoverCloseTimer.current) clearTimeout(hoverCloseTimer.current);
+    const r = target.getBoundingClientRect();
     setMarginCard({
       kind: 'annotation',
       annId,
       top: computeMarginTop(target),
+      anchorRect: { top: r.top, bottom: r.bottom, left: r.left, width: r.width },
       pinned: true,
       isRepeat
     });
@@ -244,19 +273,64 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
     });
   };
 
-  const jumpToBlock = (blockId: string) => {
-    const el = document.getElementById(blockId);
-    if (!el) return;
+  const jumpToBlock = (blockId: string, quoteId?: string) => {
+    const blockEl = document.getElementById(blockId);
+    if (!blockEl) return;
     setIndexOpen(false);
-    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    const quoteEl = quoteId
+      ? (blockEl.querySelector(`.quote-span[data-quote-id="${quoteId}"]`) as HTMLElement | null)
+      : null;
+    (quoteEl || blockEl).scrollIntoView({ behavior: 'smooth', block: 'center' });
     setFlashBlockId(null);
+    if (quoteId) setFocusedQuoteId(quoteId);
     window.setTimeout(() => setFlashBlockId(blockId), 30);
-    window.setTimeout(() => setFlashBlockId(null), 1900);
+    window.setTimeout(() => {
+      setFlashBlockId(null);
+      setFocusedQuoteId(null);
+    }, 2200);
   };
 
-  // Render rich prose paragraphs with disciplined underline budget:
-  // within each chapter, only underline a concept on its FIRST appearance!
-  const renderRichParagraph = (raw: string, seenInChapter: Set<string>, seenInBook: Set<string>) => {
+  useEffect(() => {
+    if (!warmupOpen && pendingWarmupBlock.current) {
+      jumpToBlock(pendingWarmupBlock.current);
+      pendingWarmupBlock.current = undefined;
+    }
+  }, [warmupOpen]);
+
+  const openQuoteInIndex = (quoteId: string) => {
+    setMarginCard(null);
+    setFocusedQuoteId(quoteId);
+    setIndexTab('quotes');
+    setIndexOpen(true);
+    window.setTimeout(() => {
+      document
+        .getElementById(`idx-quote-${quoteId}`)
+        ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 60);
+  };
+
+  const handleQuoteClick = (quoteId: string, target: HTMLElement) => {
+    if (prefs.pureMode) return;
+    if (hoverOpenTimer.current) clearTimeout(hoverOpenTimer.current);
+    if (hoverCloseTimer.current) clearTimeout(hoverCloseTimer.current);
+    const r = target.getBoundingClientRect();
+    setMarginCard({
+      kind: 'quote',
+      quoteId,
+      top: computeMarginTop(target),
+      anchorRect: { top: r.top, bottom: r.bottom, left: r.left, width: r.width }
+    });
+  };
+
+  // Render rich prose paragraphs with balanced underline density:
+  // avoid repeating the same unmastered concept within 3 consecutive blocks,
+  // but gently resurface it later in long chapters until the reader marks it mastered.
+  const renderRichParagraph = (
+    raw: string,
+    blockSeq: number,
+    lastShownAtBlock: Map<string, number>,
+    seenInBook: Set<string>
+  ) => {
     const parts: React.ReactNode[] = [];
     const tokenRe = /\{\{(ann|quote):([^|]+)\|([^}]+)\}\}/g;
     let lastIdx = 0;
@@ -269,16 +343,18 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
       }
       const [, kind, id, text] = match;
       if (kind === 'quote') {
+        const isQuoteActive =
+          (marginCard?.kind === 'quote' && marginCard.quoteId === id) || focusedQuoteId === id;
         parts.push(
           <span
             key={`q-${keyCounter++}`}
-            className="quote-span"
-            onClick={() => {
-              if (prefs.pureMode) return;
-              setIndexTab('quotes');
-              setIndexOpen(true);
+            className={`quote-span${isQuoteActive ? ' active' : ''}`}
+            data-quote-id={id}
+            onClick={e => {
+              e.stopPropagation();
+              handleQuoteClick(id, e.currentTarget);
             }}
-            title="核心金句 · 点击查看全篇呼应"
+            title="核心金句 · 点击查看母题与全篇呼应"
           >
             {text}
           </span>
@@ -289,26 +365,26 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
           parts.push(text);
         } else {
           const conceptKey = ann.conceptKey || ann.id;
-          const alreadyInChapter = seenInChapter.has(conceptKey);
-          const isRepeatAcrossChapters = seenInBook.has(conceptKey);
-          seenInChapter.add(conceptKey);
+          const prevBlock = lastShownAtBlock.get(conceptKey);
+          const recentlyShown = prevBlock !== undefined && blockSeq - prevBlock < 4;
+          const isRepeatInBook = seenInBook.has(conceptKey);
           seenInBook.add(conceptKey);
 
-          // Disciplined density: don't clutter the same chapter with duplicate underlines
-          if (alreadyInChapter && ann.type !== 'note') {
+          if (recentlyShown && ann.type !== 'note') {
             parts.push(text);
           } else {
+            lastShownAtBlock.set(conceptKey, blockSeq);
             const isActive = marginCard?.kind === 'annotation' && marginCard.annId === id;
             parts.push(
               <span
                 key={`a-${keyCounter++}`}
                 className={`ann ${isActive ? 'active' : ''}`}
                 data-type={ann.type}
-                onMouseEnter={e => handleAnnEnter(id, isRepeatAcrossChapters, e.currentTarget)}
+                onMouseEnter={e => handleAnnEnter(id, isRepeatInBook, e.currentTarget)}
                 onMouseLeave={handleAnnLeave}
                 onClick={e => {
                   e.stopPropagation();
-                  handleAnnClick(id, isRepeatAcrossChapters, e.currentTarget);
+                  handleAnnClick(id, isRepeatInBook, e.currentTarget);
                 }}
               >
                 {text}
@@ -334,13 +410,290 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
   }, [book]);
 
   const seenInBook = new Set<string>();
+  const lastShownAtBlock = new Map<string, number>();
+  let globalBlockSeq = 0;
   const isBilingual = prefs.translationMode === 'bilingual';
+
+  const renderAnnotationCard = (floating: boolean) => {
+    if (marginCard?.kind !== 'annotation') return null;
+    const ann = book.annotations[marginCard.annId];
+    if (!ann) return null;
+    const conceptKey = ann.conceptKey || ann.id;
+    const isMastered = masteredKeys.includes(conceptKey);
+    const starKey = `${book.id}::ann::${ann.id}`;
+    const isStarred = starredItems.includes(starKey);
+    const mentions = occurrencesByAnn[ann.id] || [];
+    const hasDeep = Boolean(ann.l2Mechanism || ann.l2Context || ann.l2Analogy || ann.l2Counter);
+
+    let style: React.CSSProperties = { top: marginCard.top };
+    if (floating && marginCard.anchorRect) {
+      const cardW = 340;
+      const pad = 16;
+      const left = Math.max(
+        pad,
+        Math.min(
+          marginCard.anchorRect.left + marginCard.anchorRect.width / 2 - cardW / 2,
+          window.innerWidth - cardW - pad
+        )
+      );
+      const spaceBelow = window.innerHeight - marginCard.anchorRect.bottom;
+      const placeAbove = spaceBelow < 230 && marginCard.anchorRect.top > 240;
+      style = placeAbove
+        ? { left, bottom: window.innerHeight - marginCard.anchorRect.top + 10, width: cardW }
+        : { left, top: Math.min(marginCard.anchorRect.bottom + 10, window.innerHeight - 180), width: cardW };
+    }
+
+    return (
+      <div
+        className={`margin-card type-${ann.type}${floating ? ' floating-popover' : ''}`}
+        style={style}
+        onClick={e => e.stopPropagation()}
+        onMouseEnter={() => {
+          if (hoverCloseTimer.current) clearTimeout(hoverCloseTimer.current);
+        }}
+        onMouseLeave={handleAnnLeave}
+      >
+        <div className="margin-head">
+          <span className="margin-term">{ann.term}</span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <span className="margin-tag">{TYPE_LABEL[ann.type]}</span>
+            {(marginCard.pinned || floating) && (
+              <button
+                className="margin-action"
+                onClick={() => setMarginCard(null)}
+                title="收起旁注 (Esc)"
+                style={{ padding: 2 }}
+              >
+                <X size={13} />
+              </button>
+            )}
+          </div>
+        </div>
+        <div className="margin-cn">{ann.cn}</div>
+
+        {marginCard.isRepeat && ann.firstTurnId && (
+          <div style={{ fontSize: 11, color: 'var(--ink-muted)', marginBottom: 8 }}>
+            ↻ 首次出现于{' '}
+            <button
+              className="briefing-link"
+              style={{ fontSize: 11 }}
+              onClick={() => jumpToBlock(ann.firstTurnId!)}
+            >
+              {ann.firstTime} ↗
+            </button>
+          </div>
+        )}
+
+        {ann.jumpTurnId && (
+          <div style={{ fontSize: 11, color: 'var(--ink-muted)', marginBottom: 8 }}>
+            ↩ 呼应前文{' '}
+            <button
+              className="briefing-link"
+              style={{ fontSize: 11 }}
+              onClick={() => jumpToBlock(ann.jumpTurnId!)}
+            >
+              {ann.jumpTime} ↗
+            </button>
+          </div>
+        )}
+
+        <p className="margin-body">{ann.l1}</p>
+
+        {marginCard.pinned && (
+          <>
+            {ann.l2Mechanism && (
+              <div className="margin-deep-block">
+                <div className="margin-deep-label">底层机制 / 结构拆解</div>
+                <p className="margin-body">{ann.l2Mechanism}</p>
+              </div>
+            )}
+            {ann.l2Context && (
+              <div className="margin-deep-block">
+                <div className="margin-deep-label">本文语境</div>
+                <p className="margin-body">{ann.l2Context}</p>
+              </div>
+            )}
+            {ann.l2Analogy && (
+              <div className="margin-deep-block">
+                <div className="margin-deep-label">直观类比</div>
+                <p className="margin-body">{ann.l2Analogy}</p>
+              </div>
+            )}
+            {ann.l2Counter && (
+              <div className="margin-counter">
+                <div className="margin-deep-label">编者补充 · 反方视角与边界</div>
+                {ann.l2Counter}
+              </div>
+            )}
+            {mentions.length > 1 && (
+              <div className="margin-deep-block">
+                <div className="margin-deep-label">本篇出现位置</div>
+                <div className="chip-row">
+                  {mentions.map(m => (
+                    <button
+                      key={m.blockId}
+                      className="time-chip"
+                      onClick={() => jumpToBlock(m.blockId)}
+                    >
+                      {m.time || '查看'}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </>
+        )}
+
+        <div className="margin-foot">
+          <div style={{ display: 'flex', gap: 4 }}>
+            {!marginCard.pinned && hasDeep ? (
+              <button
+                className="margin-action"
+                onClick={() => setMarginCard({ ...marginCard, pinned: true })}
+              >
+                展开深读 ↓
+              </button>
+            ) : (
+              <button className="margin-action" onClick={() => setMarginCard(null)}>
+                收起
+              </button>
+            )}
+          </div>
+
+          <div style={{ display: 'flex', gap: 4 }}>
+            <button
+              className={`margin-action ${isStarred ? 'active' : ''}`}
+              onClick={() => {
+                onToggleStarred(starKey);
+                onShowToast(isStarred ? '已取消收藏' : '已收藏到词库');
+              }}
+              title="收藏此卡片"
+            >
+              <Star size={12} fill={isStarred ? 'currentColor' : 'none'} />
+            </button>
+
+            {(ann.type === 'term' || ann.type === 'vocab') && (
+              <button
+                className={`margin-action ${isMastered ? 'active' : ''}`}
+                onClick={() => {
+                  onToggleMastered(conceptKey);
+                  setMarginCard(null);
+                  onShowToast(`已掌握「${ann.term}」· 全书房自动静音`);
+                }}
+                style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}
+              >
+                <Check size={12} />
+                <span>已掌握</span>
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  const renderQuoteCard = (floating: boolean) => {
+    if (marginCard?.kind !== 'quote') return null;
+    const q = book.quotes.find(item => item.id === marginCard.quoteId);
+    if (!q) return null;
+    const starKey = `${book.id}::q::${q.id}`;
+    const starred = starredItems.includes(starKey);
+
+    let style: React.CSSProperties = { top: marginCard.top };
+    if (floating && marginCard.anchorRect) {
+      const cardW = 360;
+      const pad = 16;
+      const left = Math.max(
+        pad,
+        Math.min(
+          marginCard.anchorRect.left + marginCard.anchorRect.width / 2 - cardW / 2,
+          window.innerWidth - cardW - pad
+        )
+      );
+      const spaceBelow = window.innerHeight - marginCard.anchorRect.bottom;
+      const placeAbove = spaceBelow < 240 && marginCard.anchorRect.top > 250;
+      style = placeAbove
+        ? { left, bottom: window.innerHeight - marginCard.anchorRect.top + 10, width: cardW }
+        : { left, top: Math.min(marginCard.anchorRect.bottom + 10, window.innerHeight - 200), width: cardW };
+    }
+
+    return (
+      <div
+        className={`margin-card type-quote${floating ? ' floating-popover' : ''}`}
+        style={style}
+        onClick={e => e.stopPropagation()}
+      >
+        <div className="margin-head">
+          <span className="margin-tag" style={{ color: 'var(--speaker-host)', fontWeight: 500 }}>
+            核心金句 · {q.motif}
+          </span>
+          <button
+            className="margin-action"
+            onClick={() => setMarginCard(null)}
+            title="收起 (Esc)"
+            style={{ padding: 2 }}
+          >
+            <X size={13} />
+          </button>
+        </div>
+        <div
+          style={{
+            fontFamily: 'var(--font-serif-en)',
+            fontStyle: 'italic',
+            fontSize: 15,
+            lineHeight: 1.5,
+            color: 'var(--ink-primary)',
+            margin: '6px 0 8px'
+          }}
+        >
+          “{q.text}”
+        </div>
+        <p className="margin-body">{q.zh}</p>
+
+        {q.occurrences.length > 0 && (
+          <div className="margin-deep-block">
+            <div className="margin-deep-label">全篇出现与呼应（{q.occurrences.length} 处）</div>
+            <div className="chip-row">
+              {q.occurrences.map(o => (
+                <button
+                  key={`${q.id}-${o.turnId}`}
+                  className="time-chip"
+                  onClick={() => jumpToBlock(o.turnId, q.id)}
+                >
+                  {o.time ? `${o.time} · ` : ''}
+                  {o.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        <div className="margin-foot">
+          <button className="margin-action" onClick={() => openQuoteInIndex(q.id)}>
+            在金句索引中定位 →
+          </button>
+          <button
+            className={`margin-action ${starred ? 'active' : ''}`}
+            onClick={() => {
+              onToggleStarred(starKey);
+              onShowToast(starred ? '已取消收藏' : '已收藏到我的金句库');
+            }}
+            style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}
+          >
+            <Star size={12} fill={starred ? 'currentColor' : 'none'} />
+            <span>{starred ? '已收藏' : '收藏金句'}</span>
+          </button>
+        </div>
+      </div>
+    );
+  };
 
   return (
     <div
       className={prefs.pureMode ? 'pure-mode' : ''}
       onClick={() => {
         if (aaOpen) setAaOpen(false);
+        if (isBilingual && marginCard) setMarginCard(null);
       }}
     >
       {/* Razor-thin reading progress line */}
@@ -348,26 +701,27 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
         <div className="progress-fill" style={{ width: `${progress}%` }} />
       </div>
 
-      {/* Zero-Noise Floating Corner Chrome (Auto-recedes on downward scroll) */}
-      <header className={`reader-chrome ${receded ? 'receded' : ''}`}>
-        <div className="chrome-group">
+      <header className={`reader-chrome ${receded && !aaOpen ? 'receded' : ''}`} aria-label="阅读工具">
+        <div className="chrome-group" role="group" aria-label="阅读导航">
           <button className="chrome-btn" onClick={onBack} title="返回我的书房">
             <ArrowLeft size={14} />
             <span>书房</span>
           </button>
           <button
             className={`chrome-btn ${indexOpen ? 'active' : ''}`}
+            aria-expanded={indexOpen}
             onClick={() => setIndexOpen(v => !v)}
             title="目录与立体索引 (I)"
           >
             <List size={14} />
             <span>索引</span>
           </button>
+          {book.docType === 'transcript' && <button className="chrome-btn" onClick={openWarmup} aria-haspopup="dialog">
+            <Headphones size={14}/><span>听前热身</span>
+          </button>}
         </div>
 
-        <div className="chrome-group">
-          {prefs.pureMode && <span className="chrome-indicator">纯净原文</span>}
-          {isBilingual && <span className="chrome-indicator">双栏对照</span>}
+        <div className="chrome-group" role="group" aria-label="阅读设置">
           <button
             className={`chrome-btn ${isBilingual ? 'active' : ''}`}
             onClick={() => {
@@ -375,9 +729,12 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
               onUpdatePrefs({ translationMode: next });
               setMarginCard(null);
             }}
+            aria-label="双栏对照"
+            aria-pressed={isBilingual}
             title="切换全篇左右双栏译文 (T)"
           >
             <Languages size={14} />
+            <span className="chrome-setting-label">对照</span>
           </button>
           <button
             className={`chrome-btn ${aaOpen ? 'active' : ''}`}
@@ -385,130 +742,133 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
               e.stopPropagation();
               setAaOpen(v => !v);
             }}
+            aria-label="排版设置"
+            aria-expanded={aaOpen}
+            aria-controls={aaOpen ? 'reader-typesetting' : undefined}
             title="排版、纸张主题与图层开关"
           >
             <span style={{ fontFamily: 'var(--font-serif-en)', fontSize: 15 }}>Aa</span>
+            {prefs.pureMode && <span className="chrome-indicator">纯净原文</span>}
           </button>
         </div>
-      </header>
 
-      {/* Aa Reading Preferences & Layer Toggles Sheet */}
-      {aaOpen && (
-        <div className="aa-sheet" onClick={e => e.stopPropagation()}>
-          <div className="aa-sec">
-            <span className="aa-label">纸张主题</span>
-            <div className="aa-grid-3">
-              {(
-                [
-                  ['paper', '暖纸'],
-                  ['eink', '墨水'],
-                  ['night', '深夜']
-                ] as const
-              ).map(([mode, label]) => (
-                <button
-                  key={mode}
-                  className={`aa-choice ${prefs.theme === mode ? 'active' : ''}`}
-                  onClick={() => onUpdatePrefs({ theme: mode })}
-                >
-                  <span className={`swatch ${mode}`} />
-                  <span>{label}</span>
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="aa-sec">
-            <span className="aa-label">字体与字号</span>
-            <div className="aa-grid-2" style={{ marginBottom: 8 }}>
-              <button
-                className={`aa-choice ${prefs.font === 'serif' ? 'active' : ''}`}
-                style={{ fontFamily: 'var(--font-serif-en)' }}
-                onClick={() => onUpdatePrefs({ font: 'serif' })}
-              >
-                衬线 · 书卷
-              </button>
-              <button
-                className={`aa-choice ${prefs.font === 'sans' ? 'active' : ''}`}
-                onClick={() => onUpdatePrefs({ font: 'sans' })}
-              >
-                无衬线 · 清晰
-              </button>
-            </div>
-            <div className="aa-grid-3">
-              {(
-                [
-                  ['sm', '小'],
-                  ['md', '标准'],
-                  ['lg', '大']
-                ] as const
-              ).map(([sz, label]) => (
-                <button
-                  key={sz}
-                  className={`aa-choice ${prefs.size === sz ? 'active' : ''}`}
-                  onClick={() => onUpdatePrefs({ size: sz })}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="aa-sec">
-            <span className="aa-label">阅读辅助层（可按需静默开关）</span>
-            <div className="layer-list">
-              <button
-                className="layer-row"
-                onClick={() => {
-                  const next = !prefs.pureMode;
-                  onUpdatePrefs({ pureMode: next });
-                  if (next) setMarginCard(null);
-                }}
-              >
-                <span className="layer-left">纯净原文（隐去一切划线）</span>
-                <span className={`switch-pill ${prefs.pureMode ? 'on' : ''}`} />
-              </button>
-
-              {(
-                [
-                  ['term', '投资专业词汇', 'var(--c-term)'],
-                  ['vocab', '语境地道表达', 'var(--c-vocab)'],
-                  ['entity', '人物与历史典故', 'var(--c-entity)'],
-                  ['note', '批注与前文呼应', 'var(--c-note)']
-                ] as const
-              ).map(([key, label, color]) => (
-                <button key={key} className="layer-row" onClick={() => onToggleLayer(key)}>
-                  <span className="layer-left">
-                    <span className="layer-dot" style={{ background: color }} />
+        {aaOpen && (
+          <div id="reader-typesetting" className="aa-sheet" onClick={e => e.stopPropagation()}>
+            <div className="aa-sec">
+              <span className="aa-label">纸张主题</span>
+              <div className="aa-grid-3">
+                {(
+                  [
+                    ['paper', '暖纸'],
+                    ['eink', '墨水'],
+                    ['night', '深夜']
+                  ] as const
+                ).map(([mode, label]) => (
+                  <button
+                    key={mode}
+                    className={`aa-choice ${prefs.theme === mode ? 'active' : ''}`}
+                    onClick={() => onUpdatePrefs({ theme: mode })}
+                  >
+                    <span className={`swatch ${mode}`} />
                     <span>{label}</span>
-                  </span>
-                  <span className={`switch-pill ${!prefs.pureMode && prefs.layers[key] ? 'on' : ''}`} />
-                </button>
-              ))}
+                  </button>
+                ))}
+              </div>
             </div>
-          </div>
 
-          <div className="aa-sec">
-            <span className="aa-label">中文译文呈现</span>
-            <div className="aa-grid-2">
-              <button
-                className={`aa-choice ${!isBilingual ? 'active' : ''}`}
-                onClick={() => onUpdatePrefs({ translationMode: 'hidden' })}
-              >
-                默认隐藏 · 点「译」页边看
-              </button>
-              <button
-                className={`aa-choice ${isBilingual ? 'active' : ''}`}
-                onClick={() => {
-                  onUpdatePrefs({ translationMode: 'bilingual' });
-                  setMarginCard(null);
-                }}
-              >
-                稳定左右双栏对照
-              </button>
+            <div className="aa-sec">
+              <span className="aa-label">字体与字号</span>
+              <div className="aa-grid-2" style={{ marginBottom: 8 }}>
+                <button
+                  className={`aa-choice ${prefs.font === 'serif' ? 'active' : ''}`}
+                  style={{ fontFamily: 'var(--font-serif-en)' }}
+                  onClick={() => onUpdatePrefs({ font: 'serif' })}
+                >
+                  衬线 · 书卷
+                </button>
+                <button
+                  className={`aa-choice ${prefs.font === 'sans' ? 'active' : ''}`}
+                  onClick={() => onUpdatePrefs({ font: 'sans' })}
+                >
+                  无衬线 · 清晰
+                </button>
+              </div>
+              <div className="aa-grid-3">
+                {(
+                  [
+                    ['sm', '小'],
+                    ['md', '标准'],
+                    ['lg', '大']
+                  ] as const
+                ).map(([sz, label]) => (
+                  <button
+                    key={sz}
+                    className={`aa-choice ${prefs.size === sz ? 'active' : ''}`}
+                    onClick={() => onUpdatePrefs({ size: sz })}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="aa-sec">
+              <span className="aa-label">阅读辅助层（可按需静默开关）</span>
+              <div className="layer-list">
+                <button
+                  className="layer-row"
+                  onClick={() => {
+                    const next = !prefs.pureMode;
+                    onUpdatePrefs({ pureMode: next });
+                    if (next) setMarginCard(null);
+                  }}
+                >
+                  <span className="layer-left">纯净原文（隐去一切划线）</span>
+                  <span className={`switch-pill ${prefs.pureMode ? 'on' : ''}`} />
+                </button>
+
+                {(
+                  [
+                    ['term', '专业术语与行话', 'var(--c-term)'],
+                    ['vocab', '语境表达与熟词僻义', 'var(--c-vocab)'],
+                    ['entity', '人物、案例与典故', 'var(--c-entity)'],
+                    ['note', '复杂句拆解与批注', 'var(--c-note)']
+                  ] as const
+                ).map(([key, label, color]) => (
+                  <button key={key} className="layer-row" onClick={() => onToggleLayer(key)}>
+                    <span className="layer-left">
+                      <span className="layer-dot" style={{ background: color }} />
+                      <span>{label}</span>
+                    </span>
+                    <span className={`switch-pill ${!prefs.pureMode && prefs.layers[key] ? 'on' : ''}`} />
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="aa-sec">
+              <span className="aa-label">中文译文呈现</span>
+              <div className="aa-grid-2">
+                <button
+                  className={`aa-choice ${!isBilingual ? 'active' : ''}`}
+                  onClick={() => onUpdatePrefs({ translationMode: 'hidden' })}
+                >
+                  默认隐藏 · 点「译」页边看
+                </button>
+                <button
+                  className={`aa-choice ${isBilingual ? 'active' : ''}`}
+                  onClick={() => {
+                    onUpdatePrefs({ translationMode: 'bilingual' });
+                    setMarginCard(null);
+                  }}
+                >
+                  稳定左右双栏对照
+                </button>
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        )}
+      </header>
 
       {/* Left Stereoscopic Index Drawer */}
       {indexOpen && (
@@ -583,11 +943,20 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
                 book.quotes.map(q => {
                   const starKey = `${book.id}::q::${q.id}`;
                   const starred = starredItems.includes(starKey);
+                  const isFocused = focusedQuoteId === q.id;
                   return (
                     <div
                       key={q.id}
-                      className="idx-item"
-                      style={{ borderColor: 'var(--border-hairline)', marginBottom: 10 }}
+                      id={`idx-quote-${q.id}`}
+                      className={`idx-item${isFocused ? ' active-quote' : ''}`}
+                      style={{
+                        borderColor: isFocused ? 'var(--speaker-host)' : 'var(--border-hairline)',
+                        background: isFocused ? 'var(--bg-subtle)' : undefined,
+                        marginBottom: 10
+                      }}
+                      onClick={() => {
+                        if (q.occurrences[0]) jumpToBlock(q.occurrences[0].turnId, q.id);
+                      }}
                     >
                       <div
                         style={{
@@ -600,7 +969,8 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
                         <span style={{ fontSize: 11, color: 'var(--ink-muted)' }}>{q.motif}</span>
                         <button
                           className={`margin-action ${starred ? 'active' : ''}`}
-                          onClick={() => {
+                          onClick={e => {
+                            e.stopPropagation();
                             onToggleStarred(starKey);
                             onShowToast(starred ? '已取消收藏' : '已收藏到我的金句库');
                           }}
@@ -627,7 +997,10 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
                           <button
                             key={`${q.id}-${o.turnId}`}
                             className="time-chip"
-                            onClick={() => jumpToBlock(o.turnId)}
+                            onClick={e => {
+                              e.stopPropagation();
+                              jumpToBlock(o.turnId, q.id);
+                            }}
                           >
                             {o.time ? `${o.time} · ` : ''}
                             {o.label}
@@ -745,17 +1118,11 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
                 <span>·</span>
                 <span>{book.durationOrLength}</span>
                 <span>·</span>
-                <span>{book.readingTime}</span>
+                <span>{estimateReadingTime(book, masteredKeys).label}</span>
                 <span>·</span>
                 <button className="briefing-link" aria-expanded={briefingOpen} aria-controls="reader-briefing" onClick={() => setBriefingOpen(v => !v)}>
                   {briefingOpen ? '收起开篇脉络' : '30 秒开篇脉络'}
                 </button>
-                {book.docType === 'transcript' && <>
-                  <span>·</span>
-                  <button className="briefing-link" aria-expanded={warmupOpen} onClick={() => setWarmupOpen(v => !v)}>
-                    {warmupOpen ? '收起听前热身' : '听前热身'}
-                  </button>
-                </>}
               </div>
               {briefingOpen && (
                 <div className="briefing-inline" id="reader-briefing">
@@ -766,12 +1133,10 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
                   </ul>
                 </div>
               )}
-              {warmupOpen && <div ref={warmupPanel}><ReaderWarmup book={book} refresh={onRefresh} listen={seconds => setAudioSeek({seconds})}/></div>}
             </header>
 
             {/* Chapters */}
             {book.chapters.map((ch, chIdx) => {
-              const seenInChapter = new Set<string>();
               return (
                 <section key={ch.id} id={ch.id} className="chapter">
                   <div className="chapter-header">
@@ -784,6 +1149,7 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
                   </div>
 
                   {ch.blocks.map((block, bIdx) => {
+                    const blockSeq = globalBlockSeq++;
                     const isZhPinned = marginCard?.kind === 'translation' && marginCard.blockId === block.id;
                     const isBookOpening = book.docType === 'book' && chIdx === 0 && bIdx === 0;
 
@@ -831,14 +1197,14 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
                         {/* Original Unedited Prose (or Stable Bilingual Spread) */}
                         {isBilingual ? (
                           block.paragraphs.map((p,i)=><div className="bilingual-row" key={i}>
-                            <div className="prose-body"><p className={isBookOpening && i===0?'book-first-para':''}>{renderRichParagraph(p,seenInChapter,seenInBook)}</p></div>
+                            <div className="prose-body"><p className={isBookOpening && i===0?'book-first-para':''}>{renderRichParagraph(p,blockSeq,lastShownAtBlock,seenInBook)}</p></div>
                             <div className="bilingual-zh"><p>{block.translationZh[i]}</p></div>
                           </div>)
                         ) : (
                           <div className="prose-body">
                             {block.paragraphs.map((p, i) => (
                               <p key={i} className={isBookOpening && i === 0 ? 'book-first-para' : ''}>
-                                {renderRichParagraph(p, seenInChapter, seenInBook)}
+                                {renderRichParagraph(p, blockSeq, lastShownAtBlock, seenInBook)}
                               </p>
                             ))}
                           </div>
@@ -873,160 +1239,8 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
           {/* Right Paper Margin — True Marginalia (NEVER obscures prose!) */}
           {!isBilingual && (
             <aside className="margin-lane" aria-live="polite">
-              {marginCard?.kind === 'annotation' &&
-                (() => {
-                  const ann = book.annotations[marginCard.annId];
-                  if (!ann) return null;
-                  const conceptKey = ann.conceptKey || ann.id;
-                  const isMastered = masteredKeys.includes(conceptKey);
-                  const starKey = `${book.id}::ann::${ann.id}`;
-                  const isStarred = starredItems.includes(starKey);
-                  const mentions = occurrencesByAnn[ann.id] || [];
-                  const hasDeep = Boolean(ann.l2Mechanism || ann.l2Context || ann.l2Analogy || ann.l2Counter);
-
-                  return (
-                    <div
-                      className={`margin-card type-${ann.type}`}
-                      style={{ top: marginCard.top }}
-                      onMouseEnter={() => {
-                        if (hoverCloseTimer.current) clearTimeout(hoverCloseTimer.current);
-                      }}
-                      onMouseLeave={handleAnnLeave}
-                    >
-                      <div className="margin-head">
-                        <span className="margin-term">{ann.term}</span>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                          <span className="margin-tag">{TYPE_LABEL[ann.type]}</span>
-                          {marginCard.pinned && (
-                            <button
-                              className="margin-action"
-                              onClick={() => setMarginCard(null)}
-                              title="收起旁注 (Esc)"
-                              style={{ padding: 2 }}
-                            >
-                              <X size={13} />
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                      <div className="margin-cn">{ann.cn}</div>
-
-                      {marginCard.isRepeat && ann.firstTurnId && (
-                        <div style={{ fontSize: 11, color: 'var(--ink-muted)', marginBottom: 8 }}>
-                          ↻ 首次出现于{' '}
-                          <button
-                            className="briefing-link"
-                            style={{ fontSize: 11 }}
-                            onClick={() => jumpToBlock(ann.firstTurnId!)}
-                          >
-                            {ann.firstTime} ↗
-                          </button>
-                        </div>
-                      )}
-
-                      {ann.jumpTurnId && (
-                        <div style={{ fontSize: 11, color: 'var(--ink-muted)', marginBottom: 8 }}>
-                          ↩ 呼应前文{' '}
-                          <button
-                            className="briefing-link"
-                            style={{ fontSize: 11 }}
-                            onClick={() => jumpToBlock(ann.jumpTurnId!)}
-                          >
-                            {ann.jumpTime} ↗
-                          </button>
-                        </div>
-                      )}
-
-                      <p className="margin-body">{ann.l1}</p>
-
-                      {/* Pinned L2 Deep Dive unfolds cleanly right inside the margin */}
-                      {marginCard.pinned && (
-                        <>
-                          {ann.l2Mechanism && (
-                            <div className="margin-deep-block">
-                              <div className="margin-deep-label">底层机制</div>
-                              <p className="margin-body">{ann.l2Mechanism}</p>
-                            </div>
-                          )}
-                          {ann.l2Context && (
-                            <div className="margin-deep-block">
-                              <div className="margin-deep-label">本文语境</div>
-                              <p className="margin-body">{ann.l2Context}</p>
-                            </div>
-                          )}
-                          {ann.l2Analogy && (
-                            <div className="margin-deep-block">
-                              <div className="margin-deep-label">直观类比</div>
-                              <p className="margin-body">{ann.l2Analogy}</p>
-                            </div>
-                          )}
-                          {ann.l2Counter && <div className="margin-counter"><div className="margin-deep-label">编者补充 · 反方视角与边界</div>{ann.l2Counter}</div>}
-                          {mentions.length > 1 && (
-                            <div className="margin-deep-block">
-                              <div className="margin-deep-label">本篇出现位置</div>
-                              <div className="chip-row">
-                                {mentions.map(m => (
-                                  <button
-                                    key={m.blockId}
-                                    className="time-chip"
-                                    onClick={() => jumpToBlock(m.blockId)}
-                                  >
-                                    {m.time || '查看'}
-                                  </button>
-                                ))}
-                              </div>
-                            </div>
-                          )}
-                        </>
-                      )}
-
-                      <div className="margin-foot">
-                        <div style={{ display: 'flex', gap: 4 }}>
-                          {!marginCard.pinned && hasDeep ? (
-                            <button
-                              className="margin-action"
-                              onClick={() => setMarginCard({ ...marginCard, pinned: true })}
-                            >
-                              展开深读 ↓
-                            </button>
-                          ) : (
-                            <button className="margin-action" onClick={() => setMarginCard(null)}>
-                              收起
-                            </button>
-                          )}
-                        </div>
-
-                        <div style={{ display: 'flex', gap: 4 }}>
-                          <button
-                            className={`margin-action ${isStarred ? 'active' : ''}`}
-                            onClick={() => {
-                              onToggleStarred(starKey);
-                              onShowToast(isStarred ? '已取消收藏' : '已收藏到词库');
-                            }}
-                            title="收藏此卡片"
-                          >
-                            <Star size={12} fill={isStarred ? 'currentColor' : 'none'} />
-                          </button>
-
-                          {(ann.type === 'term' || ann.type === 'vocab') && (
-                            <button
-                              className={`margin-action ${isMastered ? 'active' : ''}`}
-                              onClick={() => {
-                                onToggleMastered(conceptKey);
-                                setMarginCard(null);
-                                onShowToast(`已掌握「${ann.term}」· 全书房自动静音`);
-                              }}
-                              style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}
-                            >
-                              <Check size={12} />
-                              <span>已掌握</span>
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })()}
+              {renderAnnotationCard(false)}
+              {renderQuoteCard(false)}
 
               {/* Zero-Layout-Shift Paragraph Translation in the Right Margin! */}
               {marginCard?.kind === 'translation' &&
@@ -1058,7 +1272,13 @@ export const ReaderView: React.FC<ReaderViewProps> = ({
         </div>
       </main>
 
-      {audioSeek && book.youtubeVideoId && <YouTubeAudioDock book={book} seek={audioSeek} onClose={()=>setAudioSeek(null)} jump={jumpToBlock}/>}
+      {/* Bilingual Mode Floating Annotation / Quote Card (so hover/click ALWAYS works in dual-column!) */}
+      {isBilingual && renderAnnotationCard(true)}
+      {isBilingual && renderQuoteCard(true)}
+
+      {warmupOpen && <ReaderWarmup book={book} refresh={onRefresh} close={closeWarmup} lastSelection={lastWarmupSelection}
+        locate={id => { pendingWarmupBlock.current = id; closeWarmup(); }}/>}
+      {!warmupOpen && audioSeek && book.youtubeVideoId && <YouTubeAudioDock book={book} seek={audioSeek} onClose={()=>setAudioSeek(null)} jump={jumpToBlock}/>}
     </div>
   );
 };

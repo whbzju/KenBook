@@ -85,6 +85,7 @@ export interface ListeningEntry {
   seconds?: number;
   sentenceStart: boolean;
   anchorKind?: 'word' | 'cue';
+  sentenceAnchor?: { seconds: number; exact: boolean };
   correction?: { original: string; reason: string };
   uncertain?: boolean;
 }
@@ -140,6 +141,13 @@ export interface UserReadingStore {
   lastReadAtByBook?: Record<string, string>;
 }
 
+export type VaultBook = Pick<EbookItem, 'id' | 'title' | 'annotations' | 'quotes'>;
+
+export interface VaultResult {
+  books: VaultBook[];
+  unavailableIds: string[];
+}
+
 export type BookSummary = Pick<
   EbookItem,
   | 'id'
@@ -153,6 +161,7 @@ export type BookSummary = Pick<
   | 'addedAt'
   | 'tags'
 > & {
+  metrics: { words: number; concepts: [string, AnnType][] };
   totalTerms: number;
   remainingTerms: number;
 };
@@ -214,4 +223,4 @@ export type ReadingChange =
   | { route: 'prefs'; body: PrefsPatch }
   | { route: 'mastered'; body: { conceptKey: string; mastered: boolean } }
   | { route: 'starred'; body: { starKey: string; starred: boolean } }
-  | { route: 'progress'; body: { bookId: string; progress: number; lastBlockId?: string; readAt?: string } };
+  | { route: 'progress'; body: { bookId: string; progress?: number; lastBlockId?: string; readAt?: string } };

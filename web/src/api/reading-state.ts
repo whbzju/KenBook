@@ -30,7 +30,7 @@ function apply(prev: UserReadingStore, change: ReadingChange): UserReadingStore 
       const { bookId, progress, lastBlockId, readAt } = change.body;
       return {
         ...prev,
-        progressByBook: { ...prev.progressByBook, [bookId]: progress },
+        progressByBook: progress === undefined ? prev.progressByBook : { ...prev.progressByBook, [bookId]: progress },
         lastReadAtByBook: readAt ? { ...prev.lastReadAtByBook, [bookId]: readAt } : prev.lastReadAtByBook,
         lastBlockByBook: lastBlockId
           ? { ...prev.lastBlockByBook, [bookId]: lastBlockId }

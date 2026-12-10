@@ -66,14 +66,15 @@ export function userRoutes(app: FastifyInstance, store: JsonStore) {
     const patch = z
       .strictObject({
         bookId,
-        progress: z.number().min(0).max(100),
+        progress: z.number().min(0).max(100).optional(),
         lastBlockId: label.optional(),
         readAt: z.iso.datetime().optional()
       })
+      .refine(patch => patch.progress !== undefined || patch.readAt !== undefined)
       .parse(req.body);
     return store.updateUser('state', (prev) => ({
       ...prev,
-      progressByBook: { ...prev.progressByBook, [patch.bookId]: patch.progress },
+      progressByBook: patch.progress === undefined ? prev.progressByBook : { ...prev.progressByBook, [patch.bookId]: patch.progress },
       lastReadAtByBook: patch.readAt
         ? { ...prev.lastReadAtByBook, [patch.bookId]: patch.readAt }
         : prev.lastReadAtByBook,

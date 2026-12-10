@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { z } from 'zod';
 import { bookSchema } from './validator.js';
+import { enrichmentSchema } from './injector.js';
 
 export const outlineSchema = z.object({
   title: z.string().min(1),
@@ -37,5 +38,6 @@ export async function loadInstructions() {
 export const schemas = {
   OutlinePlan: JSON.stringify(z.toJSONSchema(outlineSchema)),
   EbookItem: JSON.stringify(z.toJSONSchema(bookSchema)),
+  EnrichmentPatch: JSON.stringify(z.toJSONSchema(enrichmentSchema)),
   Repairs: '{"changes":[{"path":["chapters",0,"blocks",0,"paragraphs"],"value":["corrected original"]}]}'
 };

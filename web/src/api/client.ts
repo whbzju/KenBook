@@ -1,10 +1,12 @@
-import type { BookSummary, EbookItem, ReadingChange, UserData } from '../types/ebook';
+import type { ReadingChange, UserData } from '../types/ebook';
 
 export async function request<T>(path: string, options?: RequestInit): Promise<T> {
   const response = await fetch('/api' + path, { signal: AbortSignal.timeout(10000), ...options });
   if (!response.ok) {
     const detail = await response.json().catch(() => ({}));
-    throw new Error(detail.details?.[0]?.message || detail.error || '请求失败 ' + response.status);
+    throw Object.assign(new Error(detail.details?.[0]?.message || detail.error || '请求失败 ' + response.status), {
+      status: response.status
+    });
   }
   return response.json() as Promise<T>;
 }
@@ -16,12 +18,6 @@ export const sendChange = (change: ReadingChange) =>
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(change.body)
   });
-
-export async function getBooks(): Promise<EbookItem[]> {
-  const summaries = await request<BookSummary[]>('/library');
-  // The personal vault resolves saved quotes and terms across the entire local library.
-  return Promise.all(summaries.map(({ id }) => request<EbookItem>('/books/' + encodeURIComponent(id))));
-}
 
 export function cached<T>(key: string, fallback: T): T {
   try {

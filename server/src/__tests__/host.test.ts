@@ -30,6 +30,48 @@ it('exchanges files through a CLI with literal arguments', async () => {
     await rm(workDir, { recursive: true, force: true });
   }
 });
+
+it('invokes antigravity-cli in headless sandboxed mode with scoped tool permissions and optional model', async () => {
+  const workDir = await mkdtemp(join(tmpdir(), 'ken-agy-'));
+  const fakeAgy = join(workDir, 'fake-agy.mjs');
+  const { chmod, writeFile } = await import('node:fs/promises');
+  try {
+    await writeFile(
+      fakeAgy,
+      [
+        '#!/' + 'usr/bin/env node',
+        "import { writeFileSync } from 'node:fs';",
+        'writeFileSync(process.env.KEN_OUTPUT, JSON.stringify({ argv: process.argv.slice(2) }));'
+      ].join('\n')
+    );
+    await chmod(fakeAgy, 0o755);
+    const host = new CliHost({
+      kind: 'antigravity-cli',
+      cliBinary: fakeAgy,
+      model: 'gemini-test'
+    });
+    const result = await host.runStructuredTask({ ...task, workDir });
+    const argv = (result.json as { argv: string[] }).argv;
+    expect(argv).toContain('--sandbox');
+    expect(argv).toContain('--disable-slash-commands');
+    expect(argv).toContain('--output-format');
+    expect(argv).toContain('text');
+    expect(argv).toContain('--model');
+    expect(argv).toContain('gemini-test');
+    const promptIndex = argv.indexOf('-p');
+    expect(promptIndex).toBeGreaterThan(-1);
+    expect(argv[promptIndex + 1]).toContain('output.json');
+    const settingsIndex = argv.indexOf('--settings');
+    expect(settingsIndex).toBeGreaterThan(-1);
+    expect(JSON.parse(argv[settingsIndex + 1])).toEqual({
+      permissions: {
+        allow: ['read_file(*)', 'write_file(*)', 'edit_file(*)', 'run_command(*)']
+      }
+    });
+  } finally {
+    await rm(workDir, { recursive: true, force: true });
+  }
+});
 it.each(['openai-api', 'anthropic-api', 'gemini-api'] as const)(
   'retries and parses %s structured output',
   async (kind) => {

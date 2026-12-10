@@ -2,6 +2,7 @@
 node_modules/
 dist/
 *.tsbuildinfo
+/web/test-results/
 
 # Local runtime & user data
 /.kenbook/

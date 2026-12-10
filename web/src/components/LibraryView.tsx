@@ -1,13 +1,15 @@
 import { getUser, submit } from '../api/client';
+import { cachedVault, getVault, saveVault } from '../api/library';
+import { bookSummary } from '../../../shared/reading';
 import { ImportModal } from './ImportModal';
 import { SettingsModal } from './SettingsModal';
 import { JobQueue } from './JobQueue';
 import React, { useState, useMemo, useEffect } from 'react';
 import { Plus, Sun, Moon, Contrast, Copy, Settings } from 'lucide-react';
-import { EbookItem, UserReadingStore, ThemeMode } from '../types/ebook';
+import { BookSummary, VaultBook, UserReadingStore, ThemeMode } from '../types/ebook';
 
 interface LibraryViewProps {
-  books: EbookItem[];
+  books: BookSummary[];
   onRefresh: () => void;
   store: UserReadingStore;
   onOpenBook: (bookId: string) => void;
@@ -28,69 +30,92 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
   onShowToast
 }) => {
   const [tab, setTab] = useState<LibTab>('all');
-  const [historyOpen, setHistoryOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [revision, setRevision] = useState(0);
   const [domains, setDomains] = useState('');
-  useEffect(() => { getUser().then(u => setDomains(u.profile.learningDomains.join(' · '))).catch(()=>{}); }, [settingsOpen]);
-  async function manage(book: EbookItem, remove: boolean) {
+  const [englishLevel, setEnglishLevel] = useState<string | undefined>();
+  useEffect(() => {
+    getUser()
+      .then(u => {
+        setDomains(u.profile.learningDomains.join(' · '));
+        setEnglishLevel(u.profile.englishLevel);
+      })
+      .catch(() => {});
+  }, [settingsOpen]);
+  async function manage(book: BookSummary, remove: boolean) {
     if (remove && !window.confirm('从本地书库删除《'+book.title+'》？')) return;
     try {
       const path='/books/'+encodeURIComponent(book.id);
       await submit(remove?path:path+'/recompile',undefined,remove?'DELETE':'POST');
+      if (remove) onRefresh();
       setRevision(n=>n+1);
       onShowToast(remove?'书目已删除':'已加入编译队列');
     } catch(e) { onShowToast((e as Error).message); }
   }
 
-  // Count how many unmastered investment terms remain for THIS user in each book
-  const termStatsByBook = useMemo(() => {
-    const map: Record<string, { total: number; remaining: number }> = {};
-    books.forEach(b => {
-      const terms = Object.values(b.annotations).filter(a => a.type === 'term');
-      const remaining = terms.filter(t => !store.masteredKeys.includes(t.conceptKey || t.id)).length;
-      map[b.id] = { total: terms.length, remaining };
+  const [vault, setVault] = useState<VaultBook[]>([]);
+  const [unavailableIds, setUnavailableIds] = useState<string[]>([]);
+  const [vaultStatus, setVaultStatus] = useState<'loading' | 'ready' | 'offline'>('loading');
+  useEffect(() => {
+    if (tab !== 'vault') return;
+    let active = true;
+    const saved = cachedVault(books);
+    setVault(saved);
+    setUnavailableIds([]);
+    setVaultStatus('loading');
+    getVault().then(({ books: available, unavailableIds }) => {
+      if (!active) return;
+      const missing = new Set(unavailableIds);
+      const items = [...available, ...saved.filter(book => missing.has(book.id))];
+      setUnavailableIds(unavailableIds);
+      setVault(items);
+      saveVault(items);
+      setVaultStatus('ready');
+    }).catch(() => {
+      if (active) setVaultStatus('offline');
     });
-    return map;
-  }, [books, store.masteredKeys]);
+    return () => { active = false; };
+  }, [tab, books]);
 
   // All known concept details across library for the Personal Vault tab
   const conceptLookup = useMemo(() => {
     const m: Record<string, { term: string; cn: string; l1: string }> = {};
-    books.forEach(b => {
+    vault.forEach(b => {
       Object.values(b.annotations).forEach(a => {
         const key = a.conceptKey || a.id;
         if (!m[key]) m[key] = { term: a.term, cn: a.cn, l1: a.l1 };
       });
     });
     return m;
-  }, [books]);
+  }, [vault]);
 
   const starredQuotes = useMemo(() => {
     return store.starredItems
       .filter(k => k.includes('::q::'))
       .map(k => {
         const [bookId, , qid] = k.split('::');
-        const book = books.find(b => b.id === bookId);
+        const book = vault.find(b => b.id === bookId);
         const quote = book?.quotes.find(q => q.id === qid);
         return book && quote ? { book, quote } : null;
       })
-      .filter(Boolean) as { book: EbookItem; quote: EbookItem['quotes'][number] }[];
-  }, [books, store.starredItems]);
+      .filter(Boolean) as { book: VaultBook; quote: VaultBook['quotes'][number] }[];
+  }, [vault, store.starredItems]);
 
   const starredCards = store.starredItems.flatMap(key => {
     const [id, type, annId] = key.split('::');
-    const book = books.find(b => b.id === id);
+    const book = vault.find(b => b.id === id);
     const ann = book?.annotations[annId];
     return type === 'ann' && book && ann ? [{book, ann}] : [];
   });
 
   const filteredBooks = useMemo(() => {
-    const items=books.filter(b=>tab==='all' || tab==='vault' || b.docType===tab);
-    const recent=(b:EbookItem)=>Math.max(Date.parse(store.lastReadAtByBook?.[b.id] || '') || 0, Date.parse(b.addedAt) || 0);
+    const mastered = new Set(store.masteredKeys);
+    const items=books.filter(b=>tab==='all' || tab==='vault' || b.docType===tab).map(book => bookSummary(book, mastered, englishLevel));
+    const recent=(b:BookSummary)=>Math.max(Date.parse(store.lastReadAtByBook?.[b.id] || '') || 0, Date.parse(b.addedAt) || 0);
     return items.sort((a,b)=>recent(b)-recent(a));
-  }, [books, tab, store.lastReadAtByBook]);
+  }, [books, tab, store.lastReadAtByBook, store.masteredKeys, englishLevel]);
 
   const cycleTheme = () => {
     const order: ThemeMode[] = ['paper', 'eink', 'night'];
@@ -169,7 +194,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
             英文原著
           </button>
           <button className={`lib-tab ${tab === 'vault' ? 'active' : ''}`} onClick={() => setTab('vault')}>
-            词库与金句 ({store.masteredKeys.length + starredQuotes.length + starredCards.length})
+            词库与金句 ({store.masteredKeys.length + store.starredItems.filter(key => books.some(book => book.id === key.split('::')[0])).length})
           </button>
         </div>
 
@@ -180,13 +205,12 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
         </div>
       </div>
 
-      <JobQueue historyOpen={historyOpen} closeHistory={() => setHistoryOpen(false)} revision={revision} refresh={onRefresh}/>
+      <JobQueue revision={revision} refresh={onRefresh} historyOpen={historyOpen} closeHistory={() => setHistoryOpen(false)}/>
       {tab !== 'vault' ? (
         <div className="book-list">
           {filteredBooks.map(book => {
             const pct = store.progressByBook[book.id] || 0;
-            const stats = termStatsByBook[book.id];
-            const masteredHere = stats.total - stats.remaining;
+            const masteredHere = book.totalTerms - book.remainingTerms;
             return (
               <div className="book-entry" key={book.id}><button className="book-row" onClick={() => onOpenBook(book.id)}>
                 <div>
@@ -209,15 +233,23 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
                     <span>·</span>
                     <span>
                       {masteredHere > 0
-                        ? `待学专业词 ${stats.remaining}/${stats.total}（已静音 ${masteredHere} 词）`
-                        : `投资专业词 ${stats.total} 处`}
+                        ? `待学专业词 ${book.remainingTerms}/${book.totalTerms}（已静音 ${masteredHere} 词）`
+                        : `投资专业词 ${book.totalTerms} 处`}
                     </span>
                   </div>
                 </div>
 
                 <div className="book-row-right">
                   <div className="book-progress-wrap">
-                    <span className="book-progress-label">{pct > 0 ? `${pct}%` : '未开始'}</span>
+                    <span className="book-progress-label">
+                      {pct >= 100
+                        ? '已读完'
+                        : pct > 0
+                          ? `已读 ${pct}%`
+                          : store.lastReadAtByBook?.[book.id]
+                            ? '刚打开'
+                            : '未开始'}
+                    </span>
                     <div className="book-progress-bar">
                       <div className="book-progress-fill" style={{ width: `${pct}%` }} />
                     </div>
@@ -233,12 +265,18 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
         </div>
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 28 }}>
+          {unavailableIds.length > 0 && <p role="status">
+            以下书目的收藏未能更新：{unavailableIds.map(id => books.find(book => book.id === id)?.title ?? id).join('、')}。
+          </p>}
+          {vaultStatus !== 'ready' && <p role="status">
+            {vaultStatus === 'loading' ? '正在读取词库与金句…' : '当前显示本机缓存的词库与金句。'}
+          </p>}
           <section>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 }}>
               <span className="aa-label" style={{ margin: 0 }}>
                 已掌握的专业词（在所有新旧播客与书籍中自动静音 · {store.masteredKeys.length}）
               </span>
-              <button className="quiet-btn" style={{ height: 28, fontSize: 12 }} onClick={handleExportVault}>
+              <button className="quiet-btn" style={{ height: 28, fontSize: 12 }} disabled={vaultStatus === 'loading'} onClick={handleExportVault}>
                 <Copy size={12} />
                 <span>复制 Markdown</span>
               </button>
